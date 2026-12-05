@@ -1,0 +1,66 @@
+name: Sync chart from athenz-distribution
+
+on:
+  schedule:
+    - cron: '0 21 * * *' # 06:00 JST
+  workflow_dispatch:
+
+concurrency:
+  group: sync-athenz-distribution
+
+permissions:
+  contents: write
+  pull-requests: write
+
+env:
+  TRACKING_GIT_REPO: athenz-community/athenz-distribution
+  TRACKING_GIT_BRANCH: main
+  TRACKING_CHART_PATH: charts/athenz-showcase
+
+jobs:
+  sync:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Sync manifests, assets, templates, and values
+        id: upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          upstream_dir=$(mktemp -d)
+          trap 'find "$upstream_dir" -depth -delete' EXIT
+          git clone --quiet --depth 1 --no-tags --branch "$TRACKING_GIT_BRANCH" \
+            "https://github.com/${TRACKING_GIT_REPO}.git" "$upstream_dir"
+
+          upstream_chart="$upstream_dir/$TRACKING_CHART_PATH"
+          for path in files templates; do
+            rsync --archive --checksum --delete -- "$upstream_chart/$path/" "$path/"
+          done
+          cp -- "$upstream_chart/values.yaml" values.yaml
+
+          upstream_sha=$(git -C "$upstream_dir" rev-parse HEAD)
+          printf 'sha=%s\n' "$upstream_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Create or update the sync pull request
+        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+        with:
+          token: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
+          branch: automation/sync-athenz-distribution
+          delete-branch: true
+          add-paths: |
+            files/
+            templates/
+            values.yaml
+          commit-message: Sync chart content from athenz-distribution
+          title: Sync chart content from athenz-distribution
+          body: |
+            Sync `files/`, `templates/`, and `values.yaml` with
+            `${{ env.TRACKING_GIT_REPO }}/${{ env.TRACKING_CHART_PATH }}`.
+
+            Upstream commit [${{ steps.upstream.outputs.sha }}](https://github.com/${{ env.TRACKING_GIT_REPO }}/commit/${{ steps.upstream.outputs.sha }}).

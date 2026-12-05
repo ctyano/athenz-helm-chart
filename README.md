@@ -99,6 +99,8 @@ vault:
 
 `registries.internal` / `external` correspond to the Make variables `DOCKER_REGISTRY` / `DOCKER_REGISTRY_EXTERNAL`; `registries.dockerio` / `quayio` correspond to `DOCKERIO_REGISTRY` / `QUAYIO_REGISTRY`; and `athenzImageTag` corresponds to `ATHENZ_IMAGE_TAG`. Use `images.<basename>` to set a complete image reference for an individual image. You can also change `keycloak.image`, `keycloak.postgresImage`, `rustfs.bucketImage`, `pki.publicKeyImage`, and `hooks.apiImage`. Replace `keycloak.realmJSON` with `--set-file keycloak.realmJSON=path/to/realm.json`.
 
+The authorization proxy uses the upstream SIA image `docker.io/athenz/k8s-athenz-sia:latest`. The identity provider still needs the fork image `ghcr.io/ctyano/k8s-athenz-sia:latest` to restore its certificate from the Kubernetes Secret during init. The client also needs the fork because its role certificate request uses the legacy ZTS API. The upstream image's request fails against this showcase's ZTS. The authorizer, authorization Envoy, and authorization webhook need the fork for its authorization HTTP server. To override just one of these images, put its full original image reference in `images` as a quoted key in a values file. A full-reference key takes precedence over the basename key.
+
 Set the Vault startup token with `vault.rootToken`. To change the Vault bootstrap or Envoy configuration, use `--set-file vault.bootstrapScript=...` and `--set-file vault.envoyConfig=...`.
 
 To use an existing `rustfs-credentials` Secret, set `rustfs.createCredentialsSecret=false`.
@@ -134,3 +136,11 @@ Omit release names that do not exist. Uninstalling `showcase-vault` also deletes
 [helm-lint.yaml](.github/workflows/helm-lint.yaml) runs `helm lint --strict` for every phase and the Crypki, Vault, and S3 core variants on pushes and pull requests to `main`. Its `build` job satisfies the required GitHub status check.
 
 This chart's Secrets are stored in Kubernetes and in Helm release history. The default Keycloak password and RustFS credentials are the same test values as in the original showcase; change them through values on shared clusters. The `rustfs` CoreDNS change requires access to the ConfigMap and Deployment in `kube-system`. The `syncer` PVC requires a StorageClass that supports dynamic provisioning.
+
+## Upstream synchronization
+
+The sync workflow checks `athenz-community/athenz-distribution` on `main` daily at 06:00 JST (21:00 UTC). To run it on demand, select **Sync chart from athenz-distribution** in the Actions tab and run it on the default branch. [Sync workflow](.github/workflows/sync-athenz-distribution.yaml)
+
+The workflow mirrors `files/`, `templates/`, and `values.yaml` from the upstream `charts/athenz-showcase` directory, including upstream deletions. When those paths differ from the default branch, it opens or updates one PR on `automation/sync-athenz-distribution` and links to the exact upstream commit. For Kustomize changes, refresh the bundled manifests in the upstream chart so the sync can pick them up. [Upstream chart](https://github.com/athenz-community/athenz-distribution/tree/main/charts/athenz-showcase)
+
+With the default `GITHUB_TOKEN`, enable **Allow GitHub Actions to create and approve pull requests** under **Settings → Actions → General → Workflow permissions**. A maintainer approves the `pull_request` lint run when GitHub requests approval. To start the lint workflow automatically, set the optional `UPSTREAM_SYNC_TOKEN` Actions secret to a fine-grained personal access token with **Contents** and **Pull requests** read and write access to this repository. [GitHub Actions settings](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#preventing-github-actions-from-creating-or-approving-pull-requests) · [Workflow triggers](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow)
