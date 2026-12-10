@@ -9,7 +9,7 @@
 
 Other required dependencies will be automatically installed.
 
-For Helm installation instructions, see the [Athenz showcase chart](../charts/athenz-showcase/README.md).
+For Helm installation instructions, see the [Athenz showcase chart](../README.md#crypki-and-user-authentication). Run the Make commands in this guide from the root of [athenz-distribution](https://github.com/athenz-community/athenz-distribution).
 
 ## Full setup on a KinD cluster ⎈
 

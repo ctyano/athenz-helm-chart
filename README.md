@@ -17,6 +17,13 @@ helm upgrade --install showcase-identityprovider . -n default --set phase=identi
 helm upgrade --install showcase-workloads . -n default --set phase=workloads --wait --timeout 15m
 ```
 
+For the ZTS policy bundle showcase, add `--set athenzImageTag=v1.12.52` to
+the Helm commands for `showcase-core`, `showcase-identityprovider`, and
+`showcase-workloads`. You can also use a newer Athenz image tag. Once the
+core and client workload are ready, deploy and test the gRPC authorizer
+from the root of an `athenz-distribution` checkout.
+[ZTS policy bundle showcase](https://github.com/athenz-community/athenz-distribution/blob/main/kubernetes/athenz-grpc-authorizer/README.md)
+
 ### Crypki and user authentication
 
 For a new installation, install Crypki before Athenz. The `crypki` phase's hook Job waits for Crypki to become ready and then re-signs the Athenz certificates.

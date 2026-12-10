@@ -9,7 +9,7 @@
 
 Other required dependencies will be automatically installed.
 
-For Helm installation instructions, see the [Athenz showcase chart](../charts/athenz-showcase/README.md).
+For Helm installation instructions, see the [Athenz showcase chart](../README.md#installation). Run the Make commands in this guide from the root of [athenz-distribution](https://github.com/athenz-community/athenz-distribution).
 
 ## Full setup on a KinD cluster ⎈
 
@@ -53,9 +53,9 @@ make clean-kubernetes-athenz deploy-kubernetes-athenz deploy-kubernetes-rustfs d
 
 This is entirely opt-in: unless these extra targets are run, `athenz-zts-server` keeps reading domain data directly from ZMS as usual.
 
-⚠️ `deploy-kubernetes-rustfs` is the only target in this repository that modifies cluster-wide (`kube-system`) state: it adds a CoreDNS rewrite rule needed for virtual-hosted-style S3 addressing against RustFS. See [kubernetes/rustfs/README.md](../kubernetes/rustfs/README.md) for details — this matters if you're running against a shared/existing cluster rather than the disposable KinD cluster from `deploy-kubernetes-in-docker`.
+⚠️ `deploy-kubernetes-rustfs` modifies cluster-wide (`kube-system`) state by adding a CoreDNS rewrite rule for virtual-hosted-style S3 addressing against RustFS. Use a disposable KinD cluster to isolate this change. [RustFS setup](https://github.com/athenz-community/athenz-distribution/blob/main/kubernetes/rustfs/README.md)
 
-⚠️ `deploy-kubernetes-athenz-zms-syncer` also creates this repository's only `PersistentVolumeClaim` (see [kubernetes/athenz-zms-syncer/README.md](../kubernetes/athenz-zms-syncer/README.md)). It relies on the cluster's default `StorageClass` supporting dynamic `ReadWriteOnce` provisioning — KinD's bundled `rancher.io/local-path` provisioner does this automatically, so no extra setup is needed on the standard `deploy-kubernetes-in-docker` flow.
+⚠️ `deploy-kubernetes-athenz-zms-syncer` creates a `PersistentVolumeClaim`. It relies on the default `StorageClass` supporting dynamic `ReadWriteOnce` provisioning. KinD's bundled `rancher.io/local-path` provisioner supports this. [ZMS Domain Syncer setup](https://github.com/athenz-community/athenz-distribution/blob/main/kubernetes/athenz-zms-syncer/README.md)
 
 ## Each steps in Makefile
 
@@ -83,29 +83,29 @@ kubectl -n athenz port-forward deployment/athenz-ui 3000:3000
 
 ## How to try them out
 
-After deploying workload components, you can run some test to see how Athenz authorization processes work.
+After deploying the standard workloads, use Athenz `v1.12.52` or newer to
+deploy the gRPC authorizer and run the combined authorization showcases.
 
-To try the authorization checks in various showcases:
-
-```
+```sh
+make deploy-kubernetes-athenz-grpc-authorizer
 make test-kubernetes-athenz-showcases
 ```
 
+Follow the gRPC authorizer showcase to run just its authorization checks.
+[gRPC authorizer showcase](https://github.com/athenz-community/athenz-distribution/blob/main/kubernetes/athenz-grpc-authorizer/README.md)
+
 ## How to try load testing
 
-This showcase includes some senarios to benchmark the performance of Athenz authorization process.
+After deploying the standard workloads, run these commands to benchmark the
+authorization showcases and generate HTML reports.
 
-To deploy applications to try load testing:
-
-```
+```sh
 make deploy-kubernetes-athenz-loadtest
-```
-
-To execute load testing:
-
-```
 make test-kubernetes-athenz-loadtest
+make report-kubernetes-athenz-loadtest
 ```
 
-The loadtest results will be printed to html files in the current directory.
+The reports are written to the `athenz-distribution` root. See the load test
+guide for benchmarks and commands to run individual scenarios.
+[Load test guide](https://github.com/athenz-community/athenz-distribution/blob/main/kubernetes/loadtest/README.md)
 
