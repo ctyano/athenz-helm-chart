@@ -148,6 +148,18 @@ This chart's Secrets are stored in Kubernetes and in Helm release history. The d
 
 The sync workflow checks `athenz-community/athenz-distribution` on `main` daily at 06:00 JST (21:00 UTC). To run it on demand, select **Sync chart from athenz-distribution** in the Actions tab and run it on the default branch. [Sync workflow](.github/workflows/sync-athenz-distribution.yaml)
 
-The workflow mirrors `files/`, `templates/`, and `values.yaml` from the upstream `charts/athenz-showcase` directory, including upstream deletions. When those paths differ from the default branch, it opens or updates one PR on `automation/sync-athenz-distribution` and links to the exact upstream commit. For Kustomize changes, refresh the bundled manifests in the upstream chart so the sync can pick them up. [Upstream chart](https://github.com/athenz-community/athenz-distribution/tree/main/charts/athenz-showcase)
+The workflow renders the upstream [Kustomize configurations](https://github.com/athenz-community/athenz-distribution/tree/main/kubernetes) into `files/manifests/`, including the authorizer policy ConfigMaps and the pinned identity provider policy submodule. It also copies the shared Keycloak realm and Vault Envoy configuration. Helm templates, values, Secrets, namespaces, and the Vault bootstrap script are managed by this chart.
+
+When all Helm lint checks pass and the generated files differ from the default branch, the workflow opens or updates one PR on `automation/sync-athenz-distribution` and links to the exact upstream commit.
+
+To regenerate for comparison, run the following from this chart's root with an `athenz-distribution` checkout at the desired commit, Git, `kubectl` v1.37.3, and Mike Farah's `yq` v4. The renderer writes to a new directory.
+
+```sh
+git -C ../athenz-distribution submodule update --init -- \
+  kubernetes/athenz-identityprovider/kustomize/athenz-identityprovider-policy
+output_dir=$(mktemp -d)
+sh scripts/render-upstream.sh ../athenz-distribution "$output_dir/files"
+diff -ru files/manifests "$output_dir/files/manifests"
+```
 
 With the default `GITHUB_TOKEN`, enable **Allow GitHub Actions to create and approve pull requests** under **Settings → Actions → General → Workflow permissions**. A maintainer approves the `pull_request` lint run when GitHub requests approval. To start the lint workflow automatically, set the optional `UPSTREAM_SYNC_TOKEN` Actions secret to a fine-grained personal access token with **Contents** and **Pull requests** read and write access to this repository. [GitHub Actions settings](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#preventing-github-actions-from-creating-or-approving-pull-requests) · [Workflow triggers](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow)

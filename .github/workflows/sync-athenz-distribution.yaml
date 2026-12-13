@@ -15,7 +15,6 @@ permissions:
 env:
   TRACKING_GIT_REPO: athenz-community/athenz-distribution
   TRACKING_GIT_BRANCH: main
-  TRACKING_CHART_PATH: charts/athenz-showcase
 
 jobs:
   sync:
@@ -27,25 +26,49 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
-      - name: Sync manifests, assets, templates, and values
+      - uses: azure/setup-kubectl@v5
+        with:
+          version: v1.37.3
+
+      - uses: azure/setup-helm@v5
+
+      - name: Render upstream Kubernetes manifests and sync shared assets
         id: upstream
         shell: bash
         run: |
           set -euo pipefail
 
-          upstream_dir=$(mktemp -d)
-          trap 'find "$upstream_dir" -depth -delete' EXIT
+          work_dir=$(mktemp -d)
+          trap 'find "$work_dir" -depth -delete' EXIT
+          upstream_dir="$work_dir/upstream"
           git clone --quiet --depth 1 --no-tags --branch "$TRACKING_GIT_BRANCH" \
             "https://github.com/${TRACKING_GIT_REPO}.git" "$upstream_dir"
-
-          upstream_chart="$upstream_dir/$TRACKING_CHART_PATH"
-          for path in files templates; do
-            rsync --archive --checksum --delete -- "$upstream_chart/$path/" "$path/"
-          done
-          cp -- "$upstream_chart/values.yaml" values.yaml
-
           upstream_sha=$(git -C "$upstream_dir" rev-parse HEAD)
+          printf 'Rendering %s@%s\n' "$TRACKING_GIT_REPO" "$upstream_sha"
+          git -C "$upstream_dir" submodule update --init --depth 1 -- \
+            kubernetes/athenz-identityprovider/kustomize/athenz-identityprovider-policy
+
+          sh scripts/render-upstream.sh "$upstream_dir" "$work_dir/files"
+          # Preserve existing formatting when the generated YAML has the same content.
+          for generated in "$work_dir"/files/manifests/*/*/*.yaml; do
+            current="files/${generated#"$work_dir/files/"}"
+            if [[ -f "$current" ]] && ! cmp -s -- "$current" "$generated"; then
+              current_json=$(yq -o=json -I=0 'sort_keys(..)' "$current")
+              generated_json=$(yq -o=json -I=0 'sort_keys(..)' "$generated")
+              if [[ "$current_json" == "$generated_json" ]]; then
+                cp -- "$current" "$generated"
+              fi
+            fi
+          done
+
+          rsync --archive --checksum --delete -- "$work_dir/files/manifests/" files/manifests/
+          cp -- "$work_dir/files/keycloak/realm.json" files/keycloak/realm.json
+          cp -- "$work_dir/files/vault/envoy.yaml" files/vault/envoy.yaml
+
           printf 'sha=%s\n' "$upstream_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Lint every Helm phase
+        run: sh scripts/lint-chart.sh
 
       - name: Create or update the sync pull request
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
@@ -54,13 +77,13 @@ jobs:
           branch: automation/sync-athenz-distribution
           delete-branch: true
           add-paths: |
-            files/
-            templates/
-            values.yaml
+            files/manifests/
+            files/keycloak/realm.json
+            files/vault/envoy.yaml
           commit-message: Sync chart content from athenz-distribution
           title: Sync chart content from athenz-distribution
           body: |
-            Sync `files/`, `templates/`, and `values.yaml` with
-            `${{ env.TRACKING_GIT_REPO }}/${{ env.TRACKING_CHART_PATH }}`.
+            Regenerate the bundled Kubernetes manifests and sync the shared
+            Keycloak realm and Vault Envoy configuration from `kubernetes/`.
 
             Upstream commit [${{ steps.upstream.outputs.sha }}](https://github.com/${{ env.TRACKING_GIT_REPO }}/commit/${{ steps.upstream.outputs.sha }}).

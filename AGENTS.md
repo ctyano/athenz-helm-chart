@@ -11,13 +11,13 @@ This repository distributes the standalone `athenz-distribution` Helm chart for 
 | Resource rendering, image resolution, and lifecycle hooks | [templates/](templates/) |
 | Kustomize-derived resources grouped by phase and component | [files/manifests/](files/manifests/) |
 | Bundled Keycloak realm and Vault scripts and configuration | [files/keycloak/](files/keycloak/), [files/vault/](files/vault/) |
+| Upstream rendering and the automated sync PR | [scripts/render-upstream.sh](scripts/render-upstream.sh), [.github/workflows/sync-athenz-distribution.yaml](.github/workflows/sync-athenz-distribution.yaml) |
 | Standalone CI and its required `build` check | [.github/workflows/helm-lint.yaml](.github/workflows/helm-lint.yaml) |
 
 ## Synchronizing with athenz-distribution
 
-- When the sibling checkout is available, compare against `../athenz-distribution/charts/athenz-showcase`. Use the requested ref or the checked-out source and record the ref used. Review the standalone chart name, version, root-relative install commands, and CI documentation before copying changes.
-- Trace shared resource changes to Kustomize under `../athenz-distribution/kubernetes/`. From the distribution repository root, `make -C kubernetes sync-helm-manifests` refreshes its bundled manifests after the Kustomize inputs are prepared. Set `HELM_MANIFESTS_DEST` to an absolute temporary path when regenerating for comparison. Copy the relevant output into this chart's `files/manifests/`.
-- For bootstrap and readiness changes, compare the phase order and equivalent Make targets with the functional scenarios in `../athenz-distribution/.github/workflows/test-kubernetes-helm.yaml`.
+- Trace shared resource changes to Kustomize under `../athenz-distribution/kubernetes/`. From this chart's root, run `sh scripts/render-upstream.sh ../athenz-distribution <new-output-directory>` with an initialized identity provider policy submodule and the tools documented in the README. Use the requested upstream ref or the checked-out commit and record it.
+- Keep the chart's phase orchestration, hooks, values, and Vault bootstrap script in this repository. For bootstrap and readiness changes, compare the phase order with the equivalent distribution Make targets and its `test-kubernetes.yaml` workflow.
 
 ## Chart conventions
 
