@@ -18,4 +18,11 @@ jobs:
       - uses: azure/setup-helm@v5
 
       - name: Lint every Helm phase
-        run: sh scripts/lint-chart.sh
+        run: |
+          set -euo pipefail
+          for phase in pki crypki vault core identityprovider workloads oauth2 rustfs syncer; do
+            helm lint . --strict --set "phase=$phase"
+          done
+          helm lint . --strict --set phase=core --set zts.certSigner=crypki
+          helm lint . --strict --set phase=core --set zts.certSigner=vault
+          helm lint . --strict --set phase=core --set zts.changeLogStore=s3

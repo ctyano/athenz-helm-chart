@@ -11,12 +11,12 @@ This repository distributes the standalone `athenz-distribution` Helm chart for 
 | Resource rendering, image resolution, and lifecycle hooks | [templates/](templates/) |
 | Kustomize-derived resources grouped by phase and component | [files/manifests/](files/manifests/) |
 | Bundled Keycloak realm and Vault scripts and configuration | [files/keycloak/](files/keycloak/), [files/vault/](files/vault/) |
-| Upstream rendering and the automated sync PR | [scripts/render-upstream.sh](scripts/render-upstream.sh), [.github/workflows/sync-athenz-distribution.yaml](.github/workflows/sync-athenz-distribution.yaml) |
+| Upstream rendering and the automated sync PR | [.github/workflows/sync-athenz-distribution.yaml](.github/workflows/sync-athenz-distribution.yaml) |
 | Standalone CI and its required `build` check | [.github/workflows/helm-lint.yaml](.github/workflows/helm-lint.yaml) |
 
 ## Synchronizing with athenz-distribution
 
-- Trace shared resource changes to Kustomize under `../athenz-distribution/kubernetes/`. From this chart's root, run `sh scripts/render-upstream.sh ../athenz-distribution <new-output-directory>` with an initialized identity provider policy submodule and the tools documented in the README. Use the requested upstream ref or the checked-out commit and record it.
+- Trace shared resource changes to Kustomize under `../athenz-distribution/kubernetes/`. Follow the component mapping and rendering steps in the sync workflow. For local comparisons, use a disposable checkout at the requested upstream ref or commit, initialize the identity provider policy submodule, and record the commit.
 - Keep the chart's phase orchestration, hooks, values, and Vault bootstrap script in this repository. For bootstrap and readiness changes, compare the phase order with the equivalent distribution Make targets and its `test-kubernetes.yaml` workflow.
 
 ## Chart conventions

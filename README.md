@@ -152,14 +152,4 @@ The workflow renders the upstream [Kustomize configurations](https://github.com/
 
 When all Helm lint checks pass and the generated files differ from the default branch, the workflow opens or updates one PR on `automation/sync-athenz-distribution` and links to the exact upstream commit.
 
-To regenerate for comparison, run the following from this chart's root with an `athenz-distribution` checkout at the desired commit, Git, `kubectl` v1.37.3, and Mike Farah's `yq` v4. The renderer writes to a new directory.
-
-```sh
-git -C ../athenz-distribution submodule update --init -- \
-  kubernetes/athenz-identityprovider/kustomize/athenz-identityprovider-policy
-output_dir=$(mktemp -d)
-sh scripts/render-upstream.sh ../athenz-distribution "$output_dir/files"
-diff -ru files/manifests "$output_dir/files/manifests"
-```
-
 With the default `GITHUB_TOKEN`, enable **Allow GitHub Actions to create and approve pull requests** under **Settings → Actions → General → Workflow permissions**. A maintainer approves the `pull_request` lint run when GitHub requests approval. To start the lint workflow automatically, set the optional `UPSTREAM_SYNC_TOKEN` Actions secret to a fine-grained personal access token with **Contents** and **Pull requests** read and write access to this repository. [GitHub Actions settings](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#preventing-github-actions-from-creating-or-approving-pull-requests) · [Workflow triggers](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow)
