@@ -138,6 +138,13 @@ helm uninstall showcase-pki -n default
 
 Omit release names that do not exist. Uninstalling `showcase-vault` also deletes the Vault namespace. With `namespaces.create=false`, existing namespaces remain.
 
+## License
+
+The chart includes material from Athenz Distribution under the GNU General
+Public License, version 3, and Athenz configuration under Apache-2.0.
+The chart package includes the [GPLv3](LICENSE) and
+[Apache-2.0](licenses/Apache-2.0.txt) texts and the [source notices](NOTICE.md).
+
 ## CI validation
 
 [helm-lint.yaml](.github/workflows/helm-lint.yaml) runs `helm lint --strict` for every phase and the Crypki, Vault, and S3 core variants on pushes and pull requests to `main`. Its `build` job satisfies the required GitHub status check.
@@ -150,6 +157,6 @@ The sync workflow checks `athenz-community/athenz-distribution` on `main` daily 
 
 The workflow renders the upstream [Kustomize configurations](https://github.com/athenz-community/athenz-distribution/tree/main/kubernetes) into `files/manifests/`, including the authorizer policy ConfigMaps and the pinned identity provider policy submodule. It also copies the shared Keycloak realm and Vault Envoy configuration. Helm templates, values, Secrets, namespaces, and the Vault bootstrap script are managed by this chart.
 
-When all Helm lint checks pass and the generated files differ from the default branch, the workflow opens or updates one PR on `automation/sync-athenz-distribution` and links to the exact upstream commit.
+When all Helm lint checks pass and the generated files or shared assets change, the workflow records the source revision in `files/upstream-source.md` and opens or updates one PR on `automation/sync-athenz-distribution`.
 
 With the default `GITHUB_TOKEN`, enable **Allow GitHub Actions to create and approve pull requests** under **Settings → Actions → General → Workflow permissions**. A maintainer approves the `pull_request` lint run when GitHub requests approval. To start the lint workflow automatically, set the optional `UPSTREAM_SYNC_TOKEN` Actions secret to a fine-grained personal access token with **Contents** and **Pull requests** read and write access to this repository. [GitHub Actions settings](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#preventing-github-actions-from-creating-or-approving-pull-requests) · [Workflow triggers](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow)

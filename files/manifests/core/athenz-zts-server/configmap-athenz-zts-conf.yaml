@@ -1,4 +1,5 @@
 ---
+# Includes Apache-2.0 Athenz configuration adapted by ctyano for the showcase.
 apiVersion: v1
 data:
   athenz.properties: |
