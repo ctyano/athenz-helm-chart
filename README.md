@@ -153,9 +153,9 @@ This chart's Secrets are stored in Kubernetes and in Helm release history. The d
 
 ## Upstream synchronization
 
-The sync workflow checks `athenz-community/athenz-distribution` on `main` daily at 06:00 JST (21:00 UTC). To run it on demand, select **Sync chart from athenz-distribution** in the Actions tab and run it on the default branch. [Sync workflow](.github/workflows/sync-athenz-distribution.yaml)
+The sync workflow checks the default branch of `athenz-community/athenz-distribution` daily at 06:00 JST (21:00 UTC). To run it on demand, select **Sync chart from athenz-distribution** in the Actions tab and run it on the chart repository's default branch. [Sync workflow](.github/workflows/sync-athenz-distribution.yaml)
 
-The workflow renders the upstream [Kustomize configurations](https://github.com/athenz-community/athenz-distribution/tree/main/kubernetes) into `files/manifests/`, including the authorizer policy ConfigMaps and the pinned identity provider policy submodule. It also copies the shared Keycloak realm and Vault Envoy configuration. Helm templates, values, Secrets, namespaces, and the Vault bootstrap script are managed by this chart.
+The workflow renders the upstream [Kustomize configurations](https://github.com/athenz-community/athenz-distribution/tree/HEAD/kubernetes) into `files/manifests/`, including the authorizer policy ConfigMaps and the pinned identity provider policy submodule. It also copies the shared Keycloak realm and Vault Envoy configuration. Helm templates, values, Secrets, namespaces, and the Vault bootstrap script are managed by this chart.
 
 When all Helm lint checks pass and the generated files or shared assets change, the workflow records the source revision in `files/upstream-source.md` and opens or updates one PR on `automation/sync-athenz-distribution`.
 
