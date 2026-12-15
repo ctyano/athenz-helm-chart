@@ -191,8 +191,8 @@
       "image" $zts.image
       "imagePullPolicy" $zts.imagePullPolicy
       "command" (list "/bin/sh" "-ec")
-      "args" (list "keytool -importcert -noprompt -file /ca/ca-certificates.crt -alias ssl_trust_store -keystore /truststore/zts_truststore.jks -storepass athenz && keytool -importcert -noprompt -file /certs/selfsign.ca.cert.pem -alias zts_ca -keystore /truststore/zts_truststore.jks -storepass athenz")
-      "volumeMounts" (list (dict "name" "athenz-cacert" "mountPath" "/ca" "readOnly" true) (dict "name" "athenz-zts-certs" "mountPath" "/certs" "readOnly" true) (dict "name" "athenz-trust-store" "mountPath" "/truststore"))
+      "args" (list ($.Files.Get "files/hooks/zts-truststore.sh"))
+      "volumeMounts" (list (dict "name" "athenz-cacert" "mountPath" "/ca" "readOnly" true) (dict "name" "athenz-trust-store" "mountPath" "/truststore"))
     -}}
     {{- $_ := set $resource.spec.template.spec "initContainers" (prepend $resource.spec.template.spec.initContainers $truststore) -}}
   {{- end -}}
