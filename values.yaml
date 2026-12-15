@@ -1,90 +1,165 @@
 # Install each phase as a separate Helm release, in the order documented in README.md.
+# Choices: pki, crypki, vault, core, identityprovider, workloads, oauth2, rustfs, syncer.
 phase: core
 
 namespaces:
+  # Set to false in every release when using existing namespaces.
   create: true # false when athenz/crypki/keycloak namespaces already exist
 
 registries:
+  # Athenz server, DB, CLI, UI and syncer image prefix. Include the trailing slash, e.g. registry.example/athenz/.
   internal: ghcr.io/ctyano/
+  # Other showcase images originally under ghcr.io/ctyano/. Example: registry.example/showcase/.
   external: ghcr.io/ctyano/
+  # Docker Hub mirror host or host/path, e.g. registry.example/dockerhub.
   dockerio: docker.io
+  # Quay mirror host or host/path, e.g. registry.example/quay.
   quayio: quay.io
+# Tag for internal Athenz images. Use a tag published for all required images.
 athenzImageTag: latest
 # Full image references override the registry/tag calculation by original reference or image basename.
 # An original reference takes precedence when both are set.
+# Example override file:
+# images:
+#   "ghcr.io/ctyano/athenz-cli:latest": registry.example/athenz/athenz-cli:stable
+#   authorization-proxy: registry.example/showcase/authorization-proxy:stable
 images: {}
+# Kubernetes image pull policy. Choices: Always, IfNotPresent, Never.
 imagePullPolicy: IfNotPresent
 
 # Merge patches keyed by phase, Kind, and resource name. Lists replace lists.
 # This also exposes every existing manifest field without duplicating its schema.
+# Example override file:
+# overrides:
+#   core:
+#     Deployment:
+#       athenz-ui:
+#         spec:
+#           replicas: 2
 overrides: {}
 
 pki:
+  # Certificate lifetime in days. Example: 365 for one year.
   validityDays: 3650
+  # Common name in the generated CA certificate. Example: Example Showcase CA.
   caCommonName: Test CA Certificate
+  # Set true to use pre-created PKI Secrets and public keys. See README.md for prerequisites.
   existing: false
+  # OpenSSL image used to derive public keys from the PKI material.
   publicKeyImage: docker.io/alpine/openssl:latest
+  # Python image used by the PKI hook to access the Kubernetes API.
   apiImage: docker.io/python:3.12-alpine
 
+# Core server properties. In a values override file, copy the examples below
+# with the server name as the top-level key. Use lowercase dotted athenz.*
+# names and single-token values. Quote strings when their spelling matters.
+# The image reads ATHENZ__ variables as Java system properties: dots become
+# double underscores, letters become uppercase, and single underscores stay.
+# Set an athenz.properties key under each server that should receive it.
 zms:
+  # Example override file:
+  # zms:
+  #   properties:
+  #     athenz.zms.solution_templates_reload_frequency_seconds: 30
+  #     athenz.graceful_shutdown_timeout: 45000
   properties: {}
 
 zts:
+  # Example override file:
+  # zts:
+  #   properties:
+  #     athenz.zts.user_cert_max_timeout: 120
+  #     athenz.graceful_shutdown_timeout: 45000
   properties: {}
+  # For crypki or vault, install the matching signer phase before core.
   certSigner: keystore # keystore, crypki, or vault
+  # Start with zms. Upgrade core to s3 after the first successful syncer Job.
   changeLogStore: zms # zms or s3
 
 vault:
   rootToken: root # development Vault token used by the existing showcase
+  # Supply script contents with --set-file vault.bootstrapScript=./bootstrap.sh.
   bootstrapScript: "" # optional replacement for the bundled bootstrap script
+  # Supply Envoy YAML with --set-file vault.envoyConfig=./envoy.yaml.
   envoyConfig: "" # optional replacement for the bundled Envoy configuration
 
 identityProvider:
+  # Athenz domain owning the identity provider service.
   domain: athenz
+  # Service name within that domain and Kubernetes service account name.
   service: identityprovider
+  # Provider used by the identity provider during its own registration.
   provider: sys.auth.zts
+  # DNS suffix used for identity provider certificate requests and attestation policy.
   dnsSuffix: zts.athenz.cloud
+  # Host for the identity provider endpoint, reachable from the cluster.
   endpointHost: identityprovider.athenz
 
+# Configure workload SIA and policy settings for the workloads phase.
 workloads:
+  # Athenz domain that owns the workload identities and roles.
   domain: athenz
+  # Full Athenz service name of the provider that attests workloads (domain.service).
   provider: athenz.identityprovider
+  # Workload DNS suffix. For a cluster domain of example.internal, use svc.example.internal.
   dnsSuffix: svc.cluster.local
 
 rustfs:
+  # Set false to use an existing rustfs-credentials Secret with keys RUSTFS_ACCESS_KEY and RUSTFS_SECRET_KEY.
   createCredentialsSecret: true
+  # S3 access key and secret key for the generated Secret. Defaults are showcase credentials.
   accessKey: rustfsadmin
   secretKey: rustfsadmin
+  # Bucket shared by RustFS, the syncer writer and the ZTS S3 reader. Example: my-zms-domains.
   bucket: zms-domains
+  # S3 region used by the clients. Example: us-east-1.
   region: us-east-1
+  # Cluster-reachable S3 URL, including scheme and port.
   endpoint: http://rustfs.athenz:9000
+  # Host and port advertised to RustFS, e.g. rustfs.athenz:9000.
   serverDomains: rustfs.athenz:9000
+  # Enable the RustFS DNS hook. Set false when the cluster already provides the required DNS.
   patchCoreDNS: true
+  # RustFS hostname handled by the CoreDNS rule.
   dnsName: rustfs.athenz
+  # Kubernetes cluster DNS suffix used for service lookup. Example: example.internal.
   clusterDomain: cluster.local
+  # Namespace, ConfigMap and Deployment targeted by the CoreDNS hook.
   coreDNSNamespace: kube-system
   coreDNSConfigMap: coredns
   coreDNSDeployment: coredns
+  # Python image for the RustFS DNS hook.
   apiImage: docker.io/python:3.12-alpine
+  # AWS CLI image for creating the showcase bucket.
   bucketImage: docker.io/amazon/aws-cli:latest
 
 syncer:
+  # Five-field CronJob schedule. Example: "*/5 * * * *" for every five minutes.
   schedule: "*/1 * * * *"
+  # Requested syncer PVC capacity, e.g. 1Gi.
   storageSize: 64Mi
+  # null uses the default StorageClass. Example: standard (requires dynamic provisioning).
   storageClassName: null
 
 keycloak:
+  # Keycloak and PostgreSQL image references used by the oauth2 phase.
   image: quay.io/keycloak/keycloak:26.5.5
   postgresImage: docker.io/library/postgres:alpine
+  # Keycloak administrator login. Override the showcase password on shared clusters.
   adminUser: admin
   adminPassword: admin
+  # PostgreSQL login, password and database used by Keycloak.
   dbUser: postgres
   dbPassword: postgres
   dbName: postgres
+  # Supply realm contents with --set-file keycloak.realmJSON=./realm.json.
   realmJSON: "" # optional replacement for the bundled showcase realm JSON
+  # To persist PostgreSQL data, supply a PVC name, e.g. keycloak-postgres-data.
   postgresExistingClaim: "" # emptyDir when unset
 
 hooks:
+  # Optional full CLI image reference for lifecycle Jobs, e.g. registry.example/athenz/athenz-cli:stable.
   cliImage: "" # defaults to registries.internal + athenz-cli:athenzImageTag
   apiImage: docker.io/python:3.12-alpine
+  # Job deadline in seconds. Example: 900 allows up to 15 minutes.
   timeoutSeconds: 600
