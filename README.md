@@ -24,6 +24,44 @@ core and client workload are ready, deploy and test the gRPC authorizer
 from the root of an `athenz-distribution` checkout.
 [ZTS policy bundle showcase](https://github.com/athenz-community/athenz-distribution/blob/main/kubernetes/athenz-grpc-authorizer/README.md)
 
+### Start with core using existing certificates
+
+You can install `core` as the first Helm release when the `athenz` namespace and the following Kubernetes Secrets already exist. This example uses the default ZTS keystore signer and ZMS change log store. Provision the Secrets with your existing certificate and Secret management tools, or create them from PEM files as shown below.
+
+| Secret in `athenz` | Required data keys |
+| --- | --- |
+| `athenz-cacert` | `ca.cert.pem` (trusted CA bundle), `zts-ca.cert.pem` (ZTS signing CA certificate) |
+| `athenz-zms-keys` | `zms.private.pem` |
+| `athenz-zms-certs` | `zms.cert.pem` |
+| `athenz-zts-keys` | `zts.private.pem`, `zts.public.pem`, `ca.private.pem` (ZTS signing CA key), `crypki.private.pem` |
+| `athenz-zts-certs` | `zts.cert.pem`, `selfsign.ca.cert.pem` (the certificate matching `ca.private.pem`) |
+| `athenz-ui-keys` | `ui.private.pem`, `ui.public.pem`, `ui.cert.pem` |
+| `athenz-admin-keys` | `athenz_admin.private.pem`, `athenz_admin.cert.pem` (client credentials used by ZTS initialization) |
+
+Use matching PEM key pairs for each identity. You can derive the public keys with OpenSSL, for example by running `openssl pkey -in zts.private.pem -pubout -out zts.public.pem` in the prepared ZTS key directory. With the default configuration, the certificate common names are `sys.auth.zms`, `sys.auth.zts`, `sys.auth.webui` and `user.athenz_admin`. Include the service names used by clients and probes in the server certificates’ DNS SANs (for example, `athenz-zms-server.athenz`, `athenz-zts-server.athenz` and `athenz-ui.athenz`). Include the issuing CAs in the trust bundle. Provide the ZTS signing CA certificate under both `zts-ca.cert.pem` and `selfsign.ca.cert.pem`. The ZTS volume also projects `crypki.private.pem`; for the keystore signer this entry can be an empty file.
+
+For file-based provisioning, prepare a private directory outside the checkout with one subdirectory per Secret. Put only the files listed for that Secret in its subdirectory, using the exact data key as the filename. From the chart root, with `kubectl` configured for the target cluster, run the following for a new namespace and Secrets. Skip this step for resources already provisioned.
+
+```sh
+set -e
+kubectl config current-context
+kubectl create namespace athenz
+CERT_DIR=/path/to/prepared-secrets
+for secret in athenz-cacert athenz-zms-keys athenz-zms-certs athenz-zts-keys \
+              athenz-zts-certs athenz-ui-keys athenz-admin-keys; do
+  kubectl -n athenz create secret generic "$secret" --from-file="$CERT_DIR/$secret/"
+done
+```
+
+From the chart root, install the release in `default` and check its workloads in `athenz`:
+
+```sh
+helm upgrade --install showcase-core . -n default --set phase=core --wait --timeout 15m
+kubectl -n athenz get deployments,statefulsets
+```
+
+The namespace and supplied Secrets remain under their existing ownership when the core release is upgraded or uninstalled. If you later add bootstrap phases such as `identityprovider` or `workloads`, also provision their service keys and the `showcase-pki` ServiceAccount and RBAC used by their hooks. Those resources are normally created by the PKI phase. See [PKI Secrets](templates/pki.yaml) and [bootstrap RBAC](templates/pki-public-keys.yaml).
+
 ### Crypki and user authentication
 
 For a new installation, install Crypki before Athenz. The `crypki` phase's hook Job waits for Crypki to become ready and then re-signs the Athenz certificates.
