@@ -24,6 +24,7 @@ spec:
       containers:
         - name: register
           image: {{ include "athenz-showcase.cliImage" . | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
           command: ["/bin/sh", "-ec"]
           args:
             - |

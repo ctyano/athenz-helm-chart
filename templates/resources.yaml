@@ -56,6 +56,10 @@
     {{- $_ := set $annotations "showcase.athenz.io/bootstrap-revision" (toString $.Release.Revision) -}}
     {{- $_ := set $resource.spec.template.metadata "annotations" $annotations -}}
     {{- range $resource.spec.template.spec.containers -}}
+      {{- /* The bundled identity provider policies use Rego v0 syntax. */ -}}
+      {{- if eq .name "opa" -}}
+        {{- $_ := set . "env" (append (.env | default list) (dict "name" "OPA_RUN_V0_COMPATIBLE" "value" "true")) -}}
+      {{- end -}}
       {{- if eq .name "sia" -}}
         {{- range .env -}}
           {{- if eq .name "BACKUP" -}}{{- $_ := set . "value" "write" -}}{{- end -}}

@@ -17,6 +17,7 @@ spec:
       containers:
         - name: remove-generated-secrets
           image: {{ include "athenz-showcase.image" (list . .Values.hooks.apiImage) | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
           command: ["/bin/sh", "-ec"]
           args:
             - |

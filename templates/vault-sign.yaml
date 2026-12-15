@@ -23,6 +23,7 @@ spec:
       initContainers:
         - name: create-csrs
           image: {{ include "athenz-showcase.image" (list . .Values.pki.publicKeyImage) | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
           command: ["/bin/sh", "-ec"]
           args:
             - |
@@ -53,6 +54,7 @@ spec:
               mountPath: /csr
         - name: wait-for-vault
           image: {{ include "athenz-showcase.image" (list . .Values.hooks.apiImage) | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
           command: ["/bin/sh", "-ec"]
           env:
             - name: VAULT_TOKEN
@@ -63,6 +65,7 @@ spec:
       containers:
         - name: sign-and-store
           image: {{ include "athenz-showcase.image" (list . .Values.hooks.apiImage) | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
           command: ["/bin/sh", "-ec"]
           env:
             - name: VAULT_TOKEN

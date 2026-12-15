@@ -23,9 +23,10 @@ athenzImageTag: latest
 # images:
 #   "ghcr.io/ctyano/athenz-cli:latest": registry.example/athenz/athenz-cli:stable
 #   authorization-proxy: registry.example/showcase/authorization-proxy:stable
+#   opa: docker.io/openpolicyagent/opa:0.66.0-static # pin the identity provider policy engine
 images: {}
-# Kubernetes image pull policy. Choices: Always, IfNotPresent, Never.
-imagePullPolicy: IfNotPresent
+# Always resolves the image tag on every container start. For preloaded local images use IfNotPresent or Never.
+imagePullPolicy: Always
 
 # Merge patches keyed by phase, Kind, and resource name. Lists replace lists.
 # This also exposes every existing manifest field without duplicating its schema.
@@ -142,8 +143,9 @@ syncer:
   storageClassName: null
 
 keycloak:
-  # Keycloak and PostgreSQL image references used by the oauth2 phase.
-  image: quay.io/keycloak/keycloak:26.5.5
+  # The oauth2 phase follows the latest Keycloak release and the PostgreSQL Alpine series.
+  # To pin Keycloak, set image to quay.io/keycloak/keycloak:26.5.5.
+  image: quay.io/keycloak/keycloak:latest
   postgresImage: docker.io/library/postgres:alpine
   # Keycloak administrator login. Override the showcase password on shared clusters.
   adminUser: admin

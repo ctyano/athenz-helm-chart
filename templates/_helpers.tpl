@@ -14,7 +14,13 @@
     {{- printf "%s%s:%s" $root.Values.registries.external $name (last (splitList ":" $last)) -}}
   {{- end -}}
 {{- else if hasPrefix "docker.io/" $original -}}
-{{- printf "%s/%s" (trimSuffix "/" $root.Values.registries.dockerio) (trimPrefix "docker.io/" $original) -}}
+{{- $image := trimPrefix "docker.io/" $original -}}
+{{- if hasPrefix "openpolicyagent/opa:" $image -}}
+  {{- $image = "openpolicyagent/opa:latest" -}}
+{{- else if hasPrefix "envoyproxy/envoy:v" $image -}}
+  {{- $image = regexReplaceAll "^(envoyproxy/envoy:v[0-9]+\\.[0-9]+)\\.[0-9]+$" $image "${1}-latest" -}}
+{{- end -}}
+{{- printf "%s/%s" (trimSuffix "/" $root.Values.registries.dockerio) $image -}}
 {{- else if hasPrefix "quay.io/" $original -}}
 {{- printf "%s/%s" (trimSuffix "/" $root.Values.registries.quayio) (trimPrefix "quay.io/" $original) -}}
 {{- else -}}
@@ -29,8 +35,7 @@
   {{- range $key, $value := $node -}}
     {{- if and (eq $key "image") (kindIs "string" $value) -}}
       {{- $_ := set $node $key (include "athenz-showcase.image" (list $root $value)) -}}
-    {{- else if and (eq $key "imagePullPolicy") (kindIs "string" $value) -}}
-      {{- $_ := set $node $key $root.Values.imagePullPolicy -}}
+      {{- $_ := set $node "imagePullPolicy" $root.Values.imagePullPolicy -}}
     {{- else -}}
       {{- include "athenz-showcase.walk" (list $root $value) -}}
     {{- end -}}

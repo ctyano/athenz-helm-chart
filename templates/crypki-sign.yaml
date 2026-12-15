@@ -65,6 +65,7 @@ spec:
       initContainers:
         - name: create-csrs
           image: {{ include "athenz-showcase.image" (list . .Values.pki.publicKeyImage) | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
           command: ["/bin/sh", "-ec"]
           args:
             - |
@@ -96,6 +97,7 @@ spec:
       containers:
         - name: sign-and-store
           image: {{ include "athenz-showcase.image" (list . .Values.pki.apiImage) | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
           command: ["/bin/sh", "-ec"]
           args:
             - |
