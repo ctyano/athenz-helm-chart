@@ -30,7 +30,7 @@ You can install `core` as the first Helm release when the `athenz` namespace and
 
 | Secret in `athenz` | Required data keys |
 | --- | --- |
-| `athenz-cacert` | `ca.cert.pem` (trusted CA bundle), `zts-ca.cert.pem` (ZTS signing CA certificate) |
+| `athenz-cacert` | `ca.cert.pem` (trusted CA bundle) |
 | `athenz-zms-keys` | `zms.private.pem` |
 | `athenz-zms-certs` | `zms.cert.pem` |
 | `athenz-zts-keys` | `zts.private.pem`, `zts.public.pem`, `ca.private.pem` (ZTS signing CA key), `crypki.private.pem` |
@@ -38,7 +38,7 @@ You can install `core` as the first Helm release when the `athenz` namespace and
 | `athenz-ui-keys` | `ui.private.pem`, `ui.public.pem`, `ui.cert.pem` |
 | `athenz-admin-keys` | `athenz_admin.private.pem`, `athenz_admin.cert.pem` (client credentials used by ZTS initialization) |
 
-Use matching PEM key pairs for each identity. You can derive the public keys with OpenSSL, for example by running `openssl pkey -in zts.private.pem -pubout -out zts.public.pem` in the prepared ZTS key directory. With the default configuration, the certificate common names are `sys.auth.zms`, `sys.auth.zts`, `sys.auth.webui` and `user.athenz_admin`. Include the service names used by clients and probes in the server certificates’ DNS SANs (for example, `athenz-zms-server.athenz`, `athenz-zts-server.athenz` and `athenz-ui.athenz`). Include the issuing CAs in the trust bundle. Provide the ZTS signing CA certificate under both `zts-ca.cert.pem` and `selfsign.ca.cert.pem`. The ZTS volume also projects `crypki.private.pem`; for the keystore signer this entry can be an empty file.
+Use matching PEM key pairs for each identity. You can derive the public keys with OpenSSL, for example by running `openssl pkey -in zts.private.pem -pubout -out zts.public.pem` in the prepared ZTS key directory. With the default configuration, the certificate common names are `sys.auth.zms`, `sys.auth.zts`, `sys.auth.webui` and `user.athenz_admin`. Include the service names used by clients and probes in the server certificates’ DNS SANs (for example, `athenz-zms-server.athenz`, `athenz-zts-server.athenz` and `athenz-ui.athenz`). Include the issuing CAs in the trust bundle. The ZTS truststore also imports the signer certificate directly from `athenz-zts-certs/selfsign.ca.cert.pem`. The ZTS volume also projects `crypki.private.pem`; for the keystore signer this entry can be an empty file.
 
 For file-based provisioning, prepare a private directory outside the checkout with one subdirectory per Secret. Put only the files listed for that Secret in its subdirectory, using the exact data key as the filename. From the chart root, with `kubectl` configured for the target cluster, run the following for a new namespace and Secrets. Skip this step for resources already provisioned.
 

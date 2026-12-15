@@ -4,8 +4,8 @@ patch() {
     write_secret patch athenz "$name" Opaque "$@"
 }
 patch athenz-zts-keys --rawfile zts.public.pem /public/zts.public.pem
-patch athenz-cacert --rawfile ca.cert.pem /public/ca.bundle.pem --rawfile zts-ca.cert.pem /public/zts-ca.cert.pem
-patch athenz-zts-certs --rawfile selfsign.ca.cert.pem /public/zts-ca.cert.pem
+patch athenz-cacert --rawfile ca.cert.pem /public/ca.bundle.pem
+patch athenz-zts-certs --rawfile selfsign.ca.cert.pem /public/selfsign.ca.cert.pem
 patch athenz-ui-keys --rawfile ui.public.pem /public/ui.public.pem
 patch athenz-zms-syncer-keys --rawfile zms-syncer.public.pem /public/zms-syncer.public.pem
 set --
