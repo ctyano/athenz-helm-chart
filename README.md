@@ -65,7 +65,7 @@ After Vault becomes ready, the `vault` phase stores AppRole credentials in a Sec
 
 | `phase` | Corresponding Make target | Work completed by the phase |
 | --- | --- | --- |
-| `pki` | Certificate generation and the initial state after `clean-kubernetes-athenz` | Create CA, key, and certificate Secrets; derive public keys |
+| `pki` | `generate-certificates` | Create CA, key, and certificate Secrets; derive public keys |
 | `crypki` | `deploy-kubernetes-crypki-softhsm` / `use-kubernetes-crypki-softhsm` | Wait for the Crypki Deployment; re-sign certificates |
 | `vault` | `deploy-kubernetes-vault` / `use-kubernetes-vault` | Prepare the Vault Deployment and AppRole; re-sign certificates |
 | `core` | `deploy-kubernetes-athenz` | Prepare DB, ZMS, ZTS, CLI, and UI |
@@ -86,6 +86,13 @@ registries:
   dockerio: mirror.example/dockerhub
   quayio: mirror.example/quay
 athenzImageTag: v1.2.3
+zms:
+  properties:
+    athenz.zms.solution_templates_reload_frequency_seconds: 30
+    athenz.graceful_shutdown_timeout: 45000
+zts:
+  properties:
+    athenz.zts.user_cert_max_timeout: 120
 images:
   authorization-proxy: docker.io/tatyano/authorization-proxy:latest # arm64 example
 rustfs:
@@ -103,6 +110,8 @@ keycloak:
 vault:
   rootToken: change-me
 ```
+
+In the `core` phase, use `zms.properties` and `zts.properties` to set Java system properties on the respective server. Each map accepts settings from that server’s properties file and from `athenz.properties`. Set a shared setting in both maps to apply it to both servers. Use lowercase dotted `athenz.*` keys with letters, digits, and single underscores within each segment. The chart converts each key to the server image’s environment variable format (for example, `athenz.graceful_shutdown_timeout` becomes `ATHENZ__GRACEFUL_SHUTDOWN_TIMEOUT`). Use single-token values because the image entrypoint passes them through `JAVA_OPTS`.
 
 `registries.internal` / `external` correspond to the Make variables `DOCKER_REGISTRY` / `DOCKER_REGISTRY_EXTERNAL`; `registries.dockerio` / `quayio` correspond to `DOCKERIO_REGISTRY` / `QUAYIO_REGISTRY`; and `athenzImageTag` corresponds to `ATHENZ_IMAGE_TAG`. Use `images.<basename>` to set a complete image reference for an individual image. You can also change `keycloak.image`, `keycloak.postgresImage`, `rustfs.bucketImage`, `pki.publicKeyImage`, and `hooks.apiImage`. Replace `keycloak.realmJSON` with `--set-file keycloak.realmJSON=path/to/realm.json`.
 

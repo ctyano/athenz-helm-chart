@@ -26,7 +26,11 @@ pki:
   publicKeyImage: docker.io/alpine/openssl:latest
   apiImage: docker.io/python:3.12-alpine
 
+zms:
+  properties: {}
+
 zts:
+  properties: {}
   certSigner: keystore # keystore, crypki, or vault
   changeLogStore: zms # zms or s3
 

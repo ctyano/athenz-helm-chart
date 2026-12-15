@@ -209,6 +209,24 @@
   {{- $_ := set $resource.spec.resources.requests "storage" $.Values.syncer.storageSize -}}
   {{- if $.Values.syncer.storageClassName -}}{{- $_ := set $resource.spec "storageClassName" $.Values.syncer.storageClassName -}}{{- end -}}
 {{- end -}}
+{{- if and (eq $phase "core") (eq $resource.kind "Deployment") (has $name (list "athenz-zms-server" "athenz-zts-server")) -}}
+  {{- $server := trimSuffix "-server" (trimPrefix "athenz-" $name) -}}
+  {{- range $resource.spec.template.spec.containers -}}
+    {{- if eq .name $name -}}
+      {{- $container := . -}}
+      {{- range $key, $value := (index $.Values $server).properties -}}
+        {{- if not (regexMatch "^athenz(\\.[a-z0-9]+(_[a-z0-9]+)*)+$" $key) -}}
+          {{- fail (printf "unsupported property name %q in %s.properties" $key $server) -}}
+        {{- end -}}
+        {{- $envName := upper (replace "." "__" $key) -}}
+        {{- range $container.env -}}
+          {{- if eq .name $envName -}}{{- fail (printf "%s already defines %s" $name $envName) -}}{{- end -}}
+        {{- end -}}
+        {{- $_ := set $container "env" (append $container.env (dict "name" $envName "value" (toString $value))) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
 {{- $phaseOverrides := index $.Values.overrides $phase | default dict -}}
 {{- $kindOverrides := index $phaseOverrides $resource.kind | default dict -}}
 {{- $patch := index $kindOverrides $name | default dict -}}
