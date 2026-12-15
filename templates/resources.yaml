@@ -170,6 +170,23 @@
       (dict "name" "showcase-ca-response" "mountPath" "/response")))) -}}
   {{- $_ := set $zts "volumeMounts" (append $zts.volumeMounts (dict
     "name" "showcase-ca-response" "mountPath" "/var/run/athenz/ca-response" "readOnly" true)) -}}
+  {{- range $pod.volumes -}}
+    {{- if eq .name "athenz-zts-certs" -}}
+      {{- $items := list -}}
+      {{- range .secret.items -}}
+        {{- if ne .key "selfsign.ca.cert.pem" -}}{{- $items = append $items . -}}{{- end -}}
+      {{- end -}}
+      {{- $_ := set .secret "items" $items -}}
+    {{- end -}}
+  {{- end -}}
+  {{- range $zts.env -}}
+    {{- if has .name (list "ZTS_SIGNER_TRUSTSTORE_PEM_PATH" "ZTS_SIGNER_KEYSTORE_CERT_PEM_PATH") -}}
+      {{- $_ := set . "value" "/etc/ssl/certs/ca-certificates.crt" -}}
+      {{- if and (eq $.Values.zts.certSigner "keystore") (eq .name "ZTS_SIGNER_KEYSTORE_CERT_PEM_PATH") -}}
+        {{- $_ := set . "value" "/var/run/athenz/truststore/ca.cert.pem" -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
   {{- if eq $.Values.zts.certSigner "crypki" -}}
     {{- $pod := $resource.spec.template.spec -}}
     {{- $_ := set $pod "volumes" (append $pod.volumes (dict "name" "crypki-client" "secret" (dict "secretName" "crypki-client"))) -}}
@@ -192,7 +209,7 @@
       "imagePullPolicy" $zts.imagePullPolicy
       "command" (list "/bin/sh" "-ec")
       "args" (list ($.Files.Get "files/hooks/zts-truststore.sh"))
-      "volumeMounts" (list (dict "name" "athenz-cacert" "mountPath" "/ca" "readOnly" true) (dict "name" "athenz-trust-store" "mountPath" "/truststore"))
+      "volumeMounts" (list (dict "name" "athenz-cacert" "mountPath" "/ca" "readOnly" true) (dict "name" "athenz-zts-keys" "mountPath" "/signer/ca.private.pem" "subPath" "ca.private.pem" "readOnly" true) (dict "name" "athenz-trust-store" "mountPath" "/truststore"))
     -}}
     {{- $_ := set $resource.spec.template.spec "initContainers" (prepend $resource.spec.template.spec.initContainers $truststore) -}}
   {{- end -}}

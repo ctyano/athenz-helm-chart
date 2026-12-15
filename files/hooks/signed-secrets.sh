@@ -7,11 +7,8 @@ store() {
 }
 if [ "$mode" = upsert ]; then
     store vault-approle --rawfile role_id role_id --rawfile secret_id secret_id
-    set -- --rawfile selfsign.ca.cert.pem ca.cert.pem
-else
-    set --
 fi
-store athenz-zts-certs --rawfile zts.cert.pem zts.cert.pem "$@"
+store athenz-zts-certs --rawfile zts.cert.pem zts.cert.pem
 store athenz-cacert --rawfile ca.cert.pem ca.cert.pem
 store athenz-zms-certs --rawfile zms.cert.pem zms.cert.pem
 store athenz-admin-keys --rawfile athenz_admin.cert.pem athenz_admin.cert.pem

@@ -100,7 +100,6 @@ metadata:
 type: Opaque
 stringData:
   zts.cert.pem: {{ index $material "zts.cert.pem" | quote }}
-  selfsign.ca.cert.pem: {{ index $material "crypki-tls-ca.cert.pem" | quote }}
 ---
 apiVersion: v1
 kind: Secret
