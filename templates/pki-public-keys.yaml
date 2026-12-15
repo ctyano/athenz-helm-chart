@@ -128,8 +128,8 @@ spec:
                 -addext 'subjectKeyIdentifier=hash' \
                 -addext 'basicConstraints=critical,CA:TRUE' \
                 -addext 'keyUsage=critical,keyCertSign,cRLSign' \
-                -out /public/zts-ca.cert.pem
-              cat /pki/ca.cert.pem /public/zts-ca.cert.pem > /public/ca.bundle.pem
+                -out /public/selfsign.ca.cert.pem
+              cat /pki/ca.cert.pem /public/selfsign.ca.cert.pem > /public/ca.bundle.pem
           volumeMounts:
             - name: pki
               mountPath: /pki
