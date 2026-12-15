@@ -7,6 +7,32 @@
 {{- $resource := fromYaml ($.Files.Get $path) -}}
 {{- include "athenz-showcase.walk" (list $ $resource) -}}
 {{- $name := $resource.metadata.name -}}
+{{- if and (eq $resource.kind "Deployment") (has $phase (list "core" "crypki" "workloads")) -}}
+  {{- $pod := $resource.spec.template.spec -}}
+  {{- range $pod.containers -}}
+    {{- if eq .name "athenz-cli" -}}
+      {{- $mounts := list -}}
+      {{- range .volumeMounts -}}
+        {{- if not (has .name (list "athenz-admin-keys" "crypki-keys")) -}}
+          {{- $mounts = append $mounts . -}}
+        {{- end -}}
+      {{- end -}}
+      {{- $_ := set . "volumeMounts" $mounts -}}
+      {{- $env := list -}}
+      {{- range .env -}}
+        {{- if not (has .name (list "ZMS_CLI_KEY_FILE" "ZMS_CLI_CERT_FILE")) -}}
+          {{- $env = append $env . -}}
+        {{- end -}}
+      {{- end -}}
+      {{- $_ := set . "env" $env -}}
+      {{- $volumes := list -}}
+      {{- range $pod.volumes -}}
+        {{- if ne .name "athenz-admin-keys" -}}{{- $volumes = append $volumes . -}}{{- end -}}
+      {{- end -}}
+      {{- $_ := set $pod "volumes" $volumes -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
 {{- if eq $phase "vault" -}}
   {{- $_ := set $resource.metadata "namespace" "vault" -}}
   {{- if eq $resource.kind "Deployment" -}}

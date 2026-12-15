@@ -119,6 +119,8 @@ The authorization proxy uses the upstream SIA image `docker.io/athenz/k8s-athenz
 
 The PKI, Crypki, Vault, identity provider and RustFS API hooks run shell scripts with curl and jq in `ghcr.io/athenz-community/athenz-cli:latest`. To use a mirror or another compatible Alpine-based image, set `pki.apiImage` (PKI and Crypki), `hooks.apiImage` (Vault and identity provider), and `rustfs.apiImage` (CoreDNS). Existing overrides of these values must provide the shell utilities, curl and jq.
 
+Long-running `athenz-cli` containers in the core, Crypki and workload Deployments start without the `athenz_admin` credential mount. Upgrading these releases replaces existing Pods that had the mount. The chart retains the bootstrap Secret for operations such as registration Jobs on install and upgrade. These Jobs finish and Helm deletes them on success. If a credential was copied from an earlier deployment, removing its mount cannot invalidate that copy.
+
 Set the Vault startup token with `vault.rootToken`. To change the Vault bootstrap or Envoy configuration, use `--set-file vault.bootstrapScript=...` and `--set-file vault.envoyConfig=...`.
 
 To use an existing `rustfs-credentials` Secret, set `rustfs.createCredentialsSecret=false`.
