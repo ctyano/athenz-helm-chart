@@ -53,70 +53,9 @@ metadata:
   name: {{ .Release.Name }}-coredns-script
   namespace: athenz
 data:
-  coredns.py: |
-    import json, os, re, ssl, sys, time, urllib.error, urllib.request
-    mode = sys.argv[1]
-    namespace = os.environ['COREDNS_NAMESPACE']
-    configmap = os.environ['COREDNS_CONFIGMAP']
-    deployment = os.environ['COREDNS_DEPLOYMENT']
-    dns_name = os.environ['DNS_NAME']
-    cluster_domain = os.environ['CLUSTER_DOMAIN']
-    token = open('/var/run/secrets/kubernetes.io/serviceaccount/token').read().strip()
-    context = ssl.create_default_context(cafile='/var/run/secrets/kubernetes.io/serviceaccount/ca.crt')
-    base = 'https://kubernetes.default.svc'
-    marker = '# athenz-showcase rustfs rewrite'
-    def api(path, method='GET', body=None):
-        request = urllib.request.Request(base + path,
-            data=json.dumps(body).encode() if body is not None else None,
-            method=method, headers={'Authorization': 'Bearer ' + token,
-                'Content-Type': 'application/merge-patch+json'})
-        with urllib.request.urlopen(request, context=context, timeout=30) as response:
-            return json.load(response)
-    path = f'/api/v1/namespaces/{namespace}/configmaps/{configmap}'
-    try:
-        corefile = api(path)['data']['Corefile']
-    except urllib.error.HTTPError as error:
-        if error.code != 404:
-            raise
-        print(f'{namespace}/{configmap} not found; skipping CoreDNS rewrite')
-        sys.exit(0)
-    if mode == 'add':
-        if marker in corefile or dns_name in corefile:
-            sys.exit(0)
-        ready = re.search(r'(?m)^([ \t]*)ready[ \t]*$', corefile)
-        if ready is None:
-            raise RuntimeError('CoreDNS Corefile has no ready directive; set rustfs.patchCoreDNS=false or add a rewrite manually')
-        indent = ready.group(1)
-        host = re.escape(dns_name)
-        cluster = re.escape(cluster_domain)
-        rule = (f'{indent}rewrite name regex ^[a-zA-Z0-9-]+\\.{host}'
-            f'(\\.{namespace}\\.svc\\.{cluster}|\\.svc\\.{cluster}|\\.{cluster})?\\.?$ '
-            f'{dns_name}.svc.{cluster_domain}. answer auto')
-        new = corefile[:ready.end()] + '\n' + indent + marker + '\n' + rule + corefile[ready.end():]
-    elif mode == 'remove':
-        if marker not in corefile:
-            sys.exit(0)
-        lines = corefile.splitlines(keepends=True)
-        new = ''.join(line for i, line in enumerate(lines)
-                      if marker not in line and not (i > 0 and marker in lines[i - 1]))
-    else:
-        raise RuntimeError('unknown mode')
-    api(path, 'PATCH', {'data': {'Corefile': new}})
-    deployment_path = f'/apis/apps/v1/namespaces/{namespace}/deployments/{deployment}'
-    api(deployment_path, 'PATCH', {'spec': {'template': {'metadata': {'annotations': {
-        'athenz-showcase/rewrite-updated': str(time.time())}}}}})
-    deadline = time.monotonic() + 180
-    while time.monotonic() < deadline:
-        current = api(deployment_path)
-        status = current.get('status', {})
-        replicas = current['spec'].get('replicas', 1)
-        if (status.get('observedGeneration', 0) >= current['metadata']['generation']
-                and status.get('updatedReplicas', 0) == replicas
-                and status.get('readyReplicas', 0) == replicas):
-            break
-        time.sleep(3)
-    else:
-        raise RuntimeError('CoreDNS rollout did not complete')
+  coredns.sh: |
+{{ .Files.Get "files/hooks/api.sh" | indent 4 }}
+{{ .Files.Get "files/hooks/coredns.sh" | indent 4 }}
 {{- end }}
 ---
 apiVersion: batch/v1
@@ -142,7 +81,7 @@ spec:
       initContainers:
         - name: patch-coredns
           image: {{ include "athenz-showcase.image" (list . .Values.rustfs.apiImage) | quote }}
-          command: ["python3", "/script/coredns.py", "add"]
+          command: ["/bin/sh", "/script/coredns.sh", "add"]
           env:
             - name: COREDNS_NAMESPACE
               value: {{ .Values.rustfs.coreDNSNamespace | quote }}
@@ -218,7 +157,7 @@ spec:
       containers:
         - name: remove-coredns-rewrite
           image: {{ include "athenz-showcase.image" (list . .Values.rustfs.apiImage) | quote }}
-          command: ["python3", "/script/coredns.py", "remove"]
+          command: ["/bin/sh", "/script/coredns.sh", "remove"]
           env:
             - name: COREDNS_NAMESPACE
               value: {{ .Values.rustfs.coreDNSNamespace | quote }}

@@ -47,8 +47,8 @@ pki:
   existing: false
   # OpenSSL image used to derive public keys from the PKI material.
   publicKeyImage: docker.io/alpine/openssl:latest
-  # Python image used by the PKI hook to access the Kubernetes API.
-  apiImage: docker.io/python:3.12-alpine
+  # CLI image (sh, curl and jq) for patching PKI Secrets and calling the Crypki signing API.
+  apiImage: ghcr.io/athenz-community/athenz-cli:latest
 
 # Core server properties. In a values override file, copy the examples below
 # with the server name as the top-level key. Use lowercase dotted athenz.*
@@ -128,8 +128,8 @@ rustfs:
   coreDNSNamespace: kube-system
   coreDNSConfigMap: coredns
   coreDNSDeployment: coredns
-  # Python image for the RustFS DNS hook.
-  apiImage: docker.io/python:3.12-alpine
+  # CLI image (sh, curl and jq) for the RustFS DNS hook.
+  apiImage: ghcr.io/athenz-community/athenz-cli:latest
   # AWS CLI image for creating the showcase bucket.
   bucketImage: docker.io/amazon/aws-cli:latest
 
@@ -160,6 +160,7 @@ keycloak:
 hooks:
   # Optional full CLI image reference for lifecycle Jobs, e.g. registry.example/athenz/athenz-cli:stable.
   cliImage: "" # defaults to registries.internal + athenz-cli:athenzImageTag
-  apiImage: docker.io/python:3.12-alpine
+  # CLI image (sh, curl and jq) for Vault signing and identity provider Secret management.
+  apiImage: ghcr.io/athenz-community/athenz-cli:latest
   # Job deadline in seconds. Example: 900 allows up to 15 minutes.
   timeoutSeconds: 600

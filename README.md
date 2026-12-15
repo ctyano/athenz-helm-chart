@@ -117,6 +117,8 @@ In the `core` phase, use `zms.properties` and `zts.properties` to set Java syste
 
 The authorization proxy uses the upstream SIA image `docker.io/athenz/k8s-athenz-sia:latest`. The identity provider still needs the fork image `ghcr.io/ctyano/k8s-athenz-sia:latest` to restore its certificate from the Kubernetes Secret during init. The client also needs the fork because its role certificate request uses the legacy ZTS API. The upstream image's request fails against this showcase's ZTS. The authorizer, authorization Envoy, and authorization webhook need the fork for its authorization HTTP server. To override just one of these images, put its full original image reference in `images` as a quoted key in a values file. A full-reference key takes precedence over the basename key.
 
+The PKI, Crypki, Vault, identity provider and RustFS API hooks run shell scripts with curl and jq in `ghcr.io/athenz-community/athenz-cli:latest`. To use a mirror or another compatible Alpine-based image, set `pki.apiImage` (PKI and Crypki), `hooks.apiImage` (Vault and identity provider), and `rustfs.apiImage` (CoreDNS). Existing overrides of these values must provide the shell utilities, curl and jq.
+
 Set the Vault startup token with `vault.rootToken`. To change the Vault bootstrap or Envoy configuration, use `--set-file vault.bootstrapScript=...` and `--set-file vault.envoyConfig=...`.
 
 To use an existing `rustfs-credentials` Secret, set `rustfs.createCredentialsSecret=false`.

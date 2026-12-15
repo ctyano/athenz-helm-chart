@@ -96,45 +96,13 @@ spec:
       containers:
         - name: sign-and-store
           image: {{ include "athenz-showcase.image" (list . .Values.pki.apiImage) | quote }}
-          command: ["python3", "-c"]
+          command: ["/bin/sh", "-ec"]
           args:
             - |
-              import json, pathlib, ssl, urllib.request
-              base = 'https://crypki-softhsm.crypki/v3/sig/x509-cert/keys/x509-key'
-              client = ssl.create_default_context(cafile='/client/ca.crt')
-              client.load_cert_chain('/client/client.crt', '/client/client.key')
-              service_account = pathlib.Path('/var/run/secrets/kubernetes.io/serviceaccount')
-              token = (service_account / 'token').read_text().strip()
-              api = ssl.create_default_context(cafile=str(service_account / 'ca.crt'))
-              def crypki(method, body=None):
-                  headers = {'Content-Type': 'application/json'} if body else {}
-                  request = urllib.request.Request(base, data=json.dumps(body).encode() if body else None,
-                                                   method=method, headers=headers)
-                  with urllib.request.urlopen(request, context=client, timeout=30) as response:
-                      return json.load(response)['cert']
-              def patch(name, data):
-                  url = f'https://kubernetes.default.svc/api/v1/namespaces/athenz/secrets/{name}'
-                  request = urllib.request.Request(url, data=json.dumps({'stringData': data}).encode(),
-                      method='PATCH', headers={'Authorization': f'Bearer {token}',
-                                               'Content-Type': 'application/merge-patch+json'})
-                  with urllib.request.urlopen(request, context=api, timeout=30) as response:
-                      assert response.status == 200
-              root = crypki('GET')
-              signed = {}
-              for name in ('zms', 'zts', 'athenz_admin', 'ui', 'idp', 'zms-syncer'):
-                  csr = pathlib.Path(f'/csr/{name}.csr.pem').read_text()
-                  signed[name] = crypki('POST', {'csr': csr, 'key_meta': {'identifier': 'athenz'},
-                                                 'validity': 30 * 24 * 60 * 60})
-              patch('athenz-cacert', {'ca.cert.pem': root})
-              patch('athenz-zms-certs', {'zms.cert.pem': signed['zms']})
-              patch('athenz-zts-certs', {'zts.cert.pem': signed['zts']})
-              patch('athenz-admin-keys', {'athenz_admin.cert.pem': signed['athenz_admin']})
-              patch('athenz-ui-keys', {'ui.cert.pem': signed['ui']})
-              patch('athenz-idp-certs', {'idp.cert.pem': signed['idp']})
-              patch('athenz-zms-syncer-certs', {'zms-syncer.cert.pem': signed['zms-syncer']})
-              patch('showcase-pki', {'ca.cert.pem': root, **{
-                  f'{name}.cert.pem': certificate for name, certificate in signed.items()
-              }})
+{{ .Files.Get "files/hooks/api.sh" | indent 14 }}
+{{ .Files.Get "files/hooks/secret.sh" | indent 14 }}
+{{ .Files.Get "files/hooks/crypki.sh" | indent 14 }}
+{{ .Files.Get "files/hooks/signed-secrets.sh" | indent 14 }}
           volumeMounts:
             - name: client
               mountPath: /client

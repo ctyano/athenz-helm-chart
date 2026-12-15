@@ -17,21 +17,9 @@ spec:
       containers:
         - name: remove-generated-secrets
           image: {{ include "athenz-showcase.image" (list . .Values.hooks.apiImage) | quote }}
-          command: ["python3", "-c"]
+          command: ["/bin/sh", "-ec"]
           args:
             - |
-              import pathlib, ssl, urllib.error, urllib.request
-              service_account = pathlib.Path('/var/run/secrets/kubernetes.io/serviceaccount')
-              token = (service_account / 'token').read_text().strip()
-              context = ssl.create_default_context(cafile=str(service_account / 'ca.crt'))
-              for name in ('identityprovider-jwt', 'identityprovider-tls'):
-                  url = f'https://kubernetes.default.svc/api/v1/namespaces/athenz/secrets/{name}'
-                  request = urllib.request.Request(url, method='DELETE',
-                      headers={'Authorization': f'Bearer {token}'})
-                  try:
-                      with urllib.request.urlopen(request, context=context, timeout=30):
-                          pass
-                  except urllib.error.HTTPError as error:
-                      if error.code != 404:
-                          raise
+{{ .Files.Get "files/hooks/api.sh" | indent 14 }}
+{{ .Files.Get "files/hooks/delete-identity-secrets.sh" | indent 14 }}
 {{- end }}

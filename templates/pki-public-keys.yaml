@@ -138,36 +138,12 @@ spec:
       containers:
         - name: patch-secrets
           image: {{ include "athenz-showcase.image" (list . .Values.pki.apiImage) | quote }}
-          command: ["python3", "-c"]
+          command: ["/bin/sh", "-ec"]
           args:
             - |
-              import json, pathlib, ssl, urllib.request
-              root = pathlib.Path('/public')
-              service_account = pathlib.Path('/var/run/secrets/kubernetes.io/serviceaccount')
-              token = (service_account / 'token').read_text().strip()
-              context = ssl.create_default_context(cafile=str(service_account / 'ca.crt'))
-              def patch(namespace, name, keys):
-                  url = f'https://kubernetes.default.svc/api/v1/namespaces/{namespace}/secrets/{name}'
-                  body = {'stringData': {key: (root / source).read_text() for key, source in keys.items()}}
-                  request = urllib.request.Request(url, data=json.dumps(body).encode(), method='PATCH', headers={
-                      'Authorization': f'Bearer {token}',
-                      'Content-Type': 'application/merge-patch+json',
-                  })
-                  with urllib.request.urlopen(request, context=context, timeout=30) as response:
-                      assert response.status == 200
-              patch('athenz', 'athenz-zts-keys', {'zts.public.pem': 'zts.public.pem'})
-              patch('athenz', 'athenz-cacert', {
-                  'ca.cert.pem': 'ca.bundle.pem',
-                  'zts-ca.cert.pem': 'zts-ca.cert.pem',
-              })
-              patch('athenz', 'athenz-zts-certs', {'selfsign.ca.cert.pem': 'zts-ca.cert.pem'})
-              patch('athenz', 'athenz-ui-keys', {'ui.public.pem': 'ui.public.pem'})
-              patch('athenz', 'athenz-zms-syncer-keys', {'zms-syncer.public.pem': 'zms-syncer.public.pem'})
-              patch('athenz', 'showcase-service-keys', {
-                  f'{name}.public.pem': f'{name}.public.pem' for name in
-                  ('identityprovider', 'authorizer', 'authzenvoy', 'authzwebhook', 'authzproxy', 'client')
-              })
-              patch('crypki', 'crypki-keys', {'ca.public.key': 'ca.public.pem'})
+{{ .Files.Get "files/hooks/api.sh" | indent 14 }}
+{{ .Files.Get "files/hooks/secret.sh" | indent 14 }}
+{{ .Files.Get "files/hooks/public-keys.sh" | indent 14 }}
           volumeMounts:
             - name: public
               mountPath: /public

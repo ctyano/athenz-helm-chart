@@ -102,37 +102,12 @@ spec:
       containers:
         - name: create-secrets
           image: {{ include "athenz-showcase.image" (list . .Values.hooks.apiImage) | quote }}
-          command: ["python3", "-c"]
+          command: ["/bin/sh", "-ec"]
           args:
             - |
-              import json, pathlib, ssl, urllib.error, urllib.request
-              base = 'https://kubernetes.default.svc/api/v1/namespaces/athenz/secrets'
-              service_account = pathlib.Path('/var/run/secrets/kubernetes.io/serviceaccount')
-              token = (service_account / 'token').read_text().strip()
-              context = ssl.create_default_context(cafile=str(service_account / 'ca.crt'))
-              headers = {'Authorization': f'Bearer {token}', 'Content-Type': 'application/json'}
-              def send(url, method, body=None, content_type='application/json'):
-                  h = dict(headers, **{'Content-Type': content_type})
-                  request = urllib.request.Request(url, data=json.dumps(body).encode() if body else None,
-                                                   method=method, headers=h)
-                  with urllib.request.urlopen(request, context=context, timeout=30) as response:
-                      return response.status
-              def upsert(name, data, kind='Opaque'):
-                  url = f'{base}/{name}'
-                  try:
-                      send(url, 'GET')
-                  except urllib.error.HTTPError as error:
-                      if error.code != 404:
-                          raise
-                      send(base, 'POST', {'metadata': {'name': name}, 'type': kind, 'stringData': data})
-                  else:
-                      send(url, 'PATCH', {'stringData': data}, 'application/merge-patch+json')
-              work = pathlib.Path('/generated')
-              upsert('identityprovider-jwt', {'identitydocument.jwt': (work / 'identitydocument.jwt').read_text()})
-              upsert('identityprovider-tls', {
-                  'tls.key': (work / 'tls.key').read_text(),
-                  'tls.crt': (work / 'tls.crt').read_text().rstrip() + '\n' + pathlib.Path('/ca/ca.cert.pem').read_text(),
-              }, 'kubernetes.io/tls')
+{{ .Files.Get "files/hooks/api.sh" | indent 14 }}
+{{ .Files.Get "files/hooks/secret.sh" | indent 14 }}
+{{ .Files.Get "files/hooks/identity-secrets.sh" | indent 14 }}
           volumeMounts:
             - name: generated
               mountPath: /generated
