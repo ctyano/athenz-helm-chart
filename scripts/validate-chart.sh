@@ -36,3 +36,25 @@ for signer in keystore crypki vault; do
       [.spec.template.spec.volumes[].secret.items[]?.key] |
       (index("ca.private.pem") != null) == ($signer == "keystore") and index("crypki.private.pem") == null'
 done
+
+for signer in selfsigned keystore crypki vault; do
+  helm lint . --strict --set phase=core --set "zts.certSigner=$signer"
+  helm template check . --set phase=core --set "zts.certSigner=$signer" |
+    yq -o=json -I=0 '.' | jq -se --arg signer "$signer" '
+      any(.[]; .kind == "Job" and .metadata.annotations["helm.sh/hook"] == null and
+        any(.spec.template.spec.containers[0].env[]; .name == "SIGNER" and
+          .value == (if $signer == "keystore" then "selfsigned" else $signer end))) and
+      any(.[]; .kind == "Namespace" and .metadata.name == "athenz" and .metadata.annotations["helm.sh/resource-policy"] == "keep") and
+      all(.[] | select(.kind == "Secret"); .data == null and .stringData == null) and
+      ([.[] | select(.kind == "Deployment") | select(.metadata.name | IN("athenz-ui","athenz-zms-server","athenz-zts-server")) |
+        any(.spec.template.spec.volumes[]; .secret.secretName == "showcase-core-pki" and .secret.items[0].key == "ready")] == [true,true,true])'
+done
+for phase in crypki vault; do
+  helm template check . --set "phase=$phase" | yq -o=json -I=0 '.' | jq -se --arg phase "$phase" '
+    all(.[]; .metadata.namespace != "athenz") and
+    any(.[]; .kind == "RoleBinding" and .metadata.namespace == $phase and any(.subjects[]; .name == "showcase-core-pki" and .namespace == "athenz"))'
+done
+helm template check . --set phase=core --set pki.existing=true --set namespaces.create=false |
+  yq -o=json -I=0 '.' | jq -se '
+    [.[] | select(.kind == "Secret") | .metadata.name] == ["showcase-core-pki"] and
+    all(.[]; .kind != "Namespace")'

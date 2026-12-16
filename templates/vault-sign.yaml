@@ -1,4 +1,4 @@
-{{- if eq .Values.phase "vault" }}
+{{- if and (eq .Values.phase "vault") (include "athenz-showcase.legacyPki" .) }}
 apiVersion: batch/v1
 kind: Job
 metadata:

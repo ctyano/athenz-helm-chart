@@ -1,0 +1,168 @@
+{{- if eq .Values.phase "core" }}
+{{- $signer := include "athenz-showcase.signer" . }}
+{{- $legacy := include "athenz-showcase.legacyPki" . }}
+{{- $state := lookup "v1" "Secret" "athenz" "showcase-core-pki" }}
+{{- $mode := "managed" }}
+{{- if $state }}
+  {{- $mode = index $state.metadata.annotations "showcase.athenz.io/pki-mode" }}
+  {{- if not (has $mode (list "provided" "managed")) }}{{ fail "unrecognized core PKI state" }}{{ end }}
+{{- else }}
+  {{- with lookup "v1" "Secret" "athenz" "athenz-cacert" }}
+    {{- $annotations := .metadata.annotations | default dict }}
+    {{- if and (eq (index $annotations "meta.helm.sh/release-name") $.Release.Name) (eq (index $annotations "meta.helm.sh/release-namespace") $.Release.Namespace) }}
+      {{- fail "core PKI state is missing for existing managed certificates; restore its state before upgrading" }}
+    {{- end }}
+    {{- $mode = "provided" }}
+  {{- end }}
+{{- end }}
+{{- if or .Values.pki.existing $legacy }}{{ $mode = "provided" }}{{ end }}
+{{- if and $state (or (ne (index $state.metadata.annotations "showcase.athenz.io/cert-signer") $signer) (ne (index $state.metadata.annotations "showcase.athenz.io/pki-mode") $mode)) }}
+{{- fail "migrate the existing core PKI before changing its signer or Secret ownership" }}
+{{- end }}
+{{- if $legacy }}
+{{- $old := lookup "v1" "Secret" "athenz" "showcase-pki" }}
+{{- if $old }}
+{{- $oldSigner := index ($old.metadata.annotations | default dict) "showcase.athenz.io/cert-signer" }}
+{{- if and $oldSigner (ne ($oldSigner | replace "keystore" "selfsigned") $signer) }}{{ fail "core must use the signer of the existing PKI release" }}{{ end }}
+{{- end }}
+{{- end }}
+{{- if .Values.namespaces.create }}
+{{- $ns := lookup "v1" "Namespace" "" "athenz" }}
+{{- if or (not $ns) (and (eq (index ($ns.metadata.annotations | default dict) "meta.helm.sh/release-name") .Release.Name) (eq (index ($ns.metadata.annotations | default dict) "meta.helm.sh/release-namespace") .Release.Namespace)) }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: athenz
+  annotations:
+    helm.sh/resource-policy: keep
+---
+{{- end }}
+{{- end }}
+{{- $core := splitList " " (include "athenz-showcase.coreSecrets" .) }}
+{{- $generated := concat $core (splitList " " (include "athenz-showcase.optionalSecrets" .)) }}
+{{- $access := $core }}
+{{- $connection := "" }}
+{{- if eq $signer "vault" }}{{ $connection = .Values.vault.appRoleSecret }}{{ end }}
+{{- if eq $signer "crypki" }}{{ $connection = .Values.crypki.tls.clientSecret }}{{ end }}
+{{- if and $connection (has $connection (append $generated "showcase-core-pki")) }}{{ fail "the signer client Secret must have a name different from core PKI Secrets" }}{{ end }}
+{{- if eq $mode "managed" }}
+{{- if and $connection (not (and (eq $signer "crypki") .Values.crypki.tls.existing)) }}{{ $generated = append $generated $connection }}{{ end }}
+{{- range $generated }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ . }}
+  namespace: athenz
+type: Opaque
+---
+{{- end }}
+{{- $access = $generated }}
+{{- end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: showcase-core-pki
+  namespace: athenz
+  annotations:
+    showcase.athenz.io/cert-signer: {{ $signer }}
+    showcase.athenz.io/pki-mode: {{ $mode }}
+type: Opaque
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: showcase-core-pki
+  namespace: athenz
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: showcase-core-pki
+  namespace: athenz
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: {{ (append $access $connection) | compact | uniq | toJson }}
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: {{ (append (ternary $generated (list) (eq $mode "managed")) "showcase-core-pki") | toJson }}
+    verbs: ["patch"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["showcase-core-pki"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: showcase-core-pki
+  namespace: athenz
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: showcase-core-pki}
+subjects:
+  - {kind: ServiceAccount, name: showcase-core-pki, namespace: athenz}
+---
+{{- $account := lookup "v1" "ServiceAccount" "athenz" "showcase-pki" }}
+{{- if or (not $account) (hasKey ($account.metadata.annotations | default dict) "showcase.athenz.io/core-bootstrap") }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: showcase-pki
+  namespace: athenz
+  annotations:
+    showcase.athenz.io/core-bootstrap: "true"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: showcase-identity-bootstrap
+  namespace: athenz
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["identityprovider-jwt", "identityprovider-tls"]
+    verbs: ["get", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: showcase-identity-bootstrap
+  namespace: athenz
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: showcase-identity-bootstrap}
+subjects:
+  - {kind: ServiceAccount, name: showcase-pki, namespace: athenz}
+---
+{{- end }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-pki-{{ .Release.Revision }}
+  namespace: athenz
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: {{ .Values.hooks.timeoutSeconds }}
+  template:
+    spec:
+      restartPolicy: Never
+      serviceAccountName: showcase-core-pki
+      containers:
+        - name: bootstrap
+          image: {{ include "athenz-showcase.image" (list . .Values.pki.apiImage) | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          env:
+            - {name: SIGNER, value: {{ $signer | quote }}}
+            - {name: MODE, value: {{ $mode | quote }}}
+            - {name: CA_NAME, value: {{ .Values.pki.caCommonName | quote }}}
+            - {name: VALIDITY_DAYS, value: {{ .Values.pki.validityDays | quote }}}
+            - {name: CONNECTION_SECRET, value: {{ $connection | quote }}}
+            - {name: EXISTING_TRANSPORT, value: {{ .Values.crypki.tls.existing | quote }}}
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+{{ .Files.Get "files/hooks/api.sh" | indent 14 }}
+{{ .Files.Get "files/hooks/secret.sh" | indent 14 }}
+{{ .Files.Get "files/hooks/core-pki.sh" | indent 14 }}
+{{- end }}

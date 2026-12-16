@@ -10,7 +10,7 @@ kind: Namespace
 metadata:
   name: crypki
 {{- end }}
-{{- $signer := .Values.zts.certSigner }}
+{{- $signer := include "athenz-showcase.signer" . | replace "selfsigned" "keystore" }}
 {{- if not (has $signer (list "keystore" "crypki" "vault")) }}{{ fail "zts.certSigner must be keystore, crypki, or vault" }}{{ end }}
 {{- if not .Values.pki.existing }}
 {{- $stored := lookup "v1" "Secret" "athenz" "showcase-pki" -}}
@@ -194,19 +194,7 @@ stringData:
   {{ . }}.public.pem: ""
 {{- end }}
 {{- if and (eq $signer "crypki") (not .Values.crypki.tls.existing) }}
-{{- $tls := dict }}
-{{- $server := lookup "v1" "Secret" "crypki" .Values.crypki.tls.serverSecret }}
-{{- if $server }}
-  {{- range $key := list "ca.crt" "server.crt" "server.key" "client.crt" "client.key" }}
-    {{- $_ := set $tls $key (required (printf "missing %s in Crypki TLS Secret" $key) (index $server.data $key) | b64dec) }}
-  {{- end }}
-{{- else }}
-  {{- $days := int (default .Values.pki.validityDays .Values.crypki.tls.validityDays) }}
-  {{- $ca := genCA .Values.crypki.tls.caCommonName $days }}
-  {{- $serverPair := genSignedCert "crypki" (list "127.0.0.1") .Values.crypki.tls.serverDNSNames $days $ca }}
-  {{- $client := genSignedCert "crypki-client" nil nil $days $ca }}
-  {{- $tls = dict "ca.crt" $ca.Cert "server.crt" $serverPair.Cert "server.key" $serverPair.Key "client.crt" $client.Cert "client.key" $client.Key }}
-{{- end }}
+{{- $tls := include "athenz-showcase.crypkiTLS" . | fromYaml }}
 ---
 apiVersion: v1
 kind: Secret

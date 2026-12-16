@@ -56,3 +56,44 @@ app.kubernetes.io/name: athenz-showcase
 app.kubernetes.io/instance: {{ .Release.Name | quote }}
 app.kubernetes.io/component: {{ .Values.phase | quote }}
 {{- end -}}
+
+{{- define "athenz-showcase.signer" -}}
+{{- $signer := .Values.zts.certSigner -}}
+{{- if eq $signer "keystore" -}}selfsigned
+{{- else if has $signer (list "selfsigned" "crypki" "vault") -}}{{ $signer }}
+{{- else -}}{{ fail "zts.certSigner must be selfsigned, crypki, or vault (keystore is an alias for selfsigned)" }}
+{{- end -}}
+{{- end -}}
+
+{{/* The old PKI release also created this account when pki.existing was true. */}}
+{{- define "athenz-showcase.legacyPki" -}}
+{{- $account := lookup "v1" "ServiceAccount" "athenz" "showcase-pki" -}}
+{{- if $account -}}
+  {{- $owner := index ($account.metadata.annotations | default dict) "meta.helm.sh/release-name" -}}
+  {{- if and $owner (not (hasKey ($account.metadata.annotations | default dict) "showcase.athenz.io/core-bootstrap")) (lookup "rbac.authorization.k8s.io/v1" "Role" "athenz" (printf "%s-showcase-bootstrap" $owner)) -}}true{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "athenz-showcase.coreSecrets" -}}
+athenz-cacert athenz-zms-keys athenz-zms-certs athenz-zts-keys athenz-zts-certs athenz-ui-keys athenz-admin-keys
+{{- end -}}
+{{- define "athenz-showcase.optionalSecrets" -}}
+athenz-idp-keys athenz-idp-certs athenz-zms-syncer-keys athenz-zms-syncer-certs showcase-service-keys
+{{- end -}}
+
+{{- define "athenz-showcase.crypkiTLS" -}}
+{{- $tls := dict }}
+{{- $server := lookup "v1" "Secret" "crypki" .Values.crypki.tls.serverSecret }}
+{{- if $server }}
+  {{- range $key := list "ca.crt" "server.crt" "server.key" "client.crt" "client.key" }}
+    {{- $_ := set $tls $key (required (printf "missing %s in Crypki TLS Secret" $key) (index $server.data $key) | b64dec) }}
+  {{- end }}
+{{- else }}
+  {{- $days := int (default .Values.pki.validityDays .Values.crypki.tls.validityDays) }}
+  {{- $ca := genCA .Values.crypki.tls.caCommonName $days }}
+  {{- $serverPair := genSignedCert "crypki" (list "127.0.0.1") .Values.crypki.tls.serverDNSNames $days $ca }}
+  {{- $client := genSignedCert "crypki-client" nil nil $days $ca }}
+  {{- $tls = dict "ca.crt" $ca.Cert "server.crt" $serverPair.Cert "server.key" $serverPair.Key "client.crt" $client.Cert "client.key" $client.Key }}
+{{- end }}
+{{- toYaml $tls -}}
+{{- end -}}

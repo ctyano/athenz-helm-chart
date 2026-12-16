@@ -3,7 +3,8 @@ umask 077
 work=$(mktemp -d)
 cd "$work"
 # Only hook-owned scratch files are written here.
-trap 'rm -f "$work"/*; rmdir "$work"' EXIT
+cleanup_work() { rm -f "$work"/*; rmdir "$work"; }
+trap cleanup_work EXIT
 account=/var/run/secrets/kubernetes.io/serviceaccount
 api=https://kubernetes.default.svc
 kube() {

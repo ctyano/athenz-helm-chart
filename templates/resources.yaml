@@ -2,6 +2,7 @@
 {{- if not (has $phase (list "pki" "crypki" "vault" "core" "identityprovider" "workloads" "oauth2" "rustfs" "syncer")) -}}
 {{- fail (printf "unknown phase %q" $phase) -}}
 {{- end -}}
+{{- $signer := include "athenz-showcase.signer" . -}}
 {{- $paths := .Files.Glob (printf "files/manifests/%s/**/*.yaml" $phase) -}}
 {{- range $path, $_ := $paths }}
 {{- $resource := fromYaml ($.Files.Get $path) -}}
@@ -153,12 +154,10 @@
 {{- if and (eq $phase "core") (eq $name "athenz-zts-conf") -}}
   {{- $data := $resource.data -}}
   {{- $properties := index $data "zts.properties" -}}
-  {{- if eq $.Values.zts.certSigner "crypki" -}}
+  {{- if eq $signer "crypki" -}}
     {{- $properties = replace "athenz.zts.cert_signer_factory_class=com.yahoo.athenz.zts.cert.impl.KeyStoreCertSignerFactory" "athenz.zts.cert_signer_factory_class=com.yahoo.athenz.zts.cert.impl.crypki.HttpCertSignerFactory" $properties -}}
-  {{- else if eq $.Values.zts.certSigner "vault" -}}
+  {{- else if eq $signer "vault" -}}
     {{- $properties = replace "athenz.zts.cert_signer_factory_class=com.yahoo.athenz.zts.cert.impl.KeyStoreCertSignerFactory" "athenz.zts.cert_signer_factory_class=com.yahoo.athenz.common.server.cert.impl.vault.VaultCertSignerFactory" $properties -}}
-  {{- else if ne $.Values.zts.certSigner "keystore" -}}
-    {{- fail "zts.certSigner must be keystore, crypki, or vault" -}}
   {{- end -}}
   {{- $properties = replace "#athenz.zts.x509_ca_cert_fname=" "athenz.zts.x509_ca_cert_fname=/var/run/athenz/ca-response/ca.pem" $properties -}}
   {{- if eq $.Values.zts.changeLogStore "s3" -}}
@@ -190,7 +189,7 @@
     {{- if eq .name "athenz-zts-keys" -}}
       {{- $items := list -}}
       {{- range .secret.items -}}
-        {{- if and (ne .key "crypki.private.pem") (or (ne .key "ca.private.pem") (eq $.Values.zts.certSigner "keystore")) -}}
+        {{- if and (ne .key "crypki.private.pem") (or (ne .key "ca.private.pem") (eq $signer "selfsigned")) -}}
           {{- $items = append $items . -}}
         {{- end -}}
       {{- end -}}
@@ -215,16 +214,16 @@
     {{- end -}}
   {{- end -}}
   {{- range $zts.env -}}
-    {{- if and (eq $.Values.zts.certSigner "vault") (has .name (list "ZTS_SIGNER_KEYSTORE_CERT_PEM_PATH" "ZTS_SIGNER_KEYSTORE_KEY_PEM_PATH")) -}}
+    {{- if and (eq $signer "vault") (has .name (list "ZTS_SIGNER_KEYSTORE_CERT_PEM_PATH" "ZTS_SIGNER_KEYSTORE_KEY_PEM_PATH")) -}}
       {{- $_ := set . "value" "" -}}
     {{- else if has .name (list "ZTS_SIGNER_TRUSTSTORE_PEM_PATH" "ZTS_SIGNER_KEYSTORE_CERT_PEM_PATH") -}}
       {{- $_ := set . "value" "/etc/ssl/certs/ca-certificates.crt" -}}
-      {{- if and (eq $.Values.zts.certSigner "keystore") (eq .name "ZTS_SIGNER_KEYSTORE_CERT_PEM_PATH") -}}
+      {{- if and (eq $signer "selfsigned") (eq .name "ZTS_SIGNER_KEYSTORE_CERT_PEM_PATH") -}}
         {{- $_ := set . "value" "/var/run/athenz/truststore/ca.cert.pem" -}}
       {{- end -}}
     {{- end -}}
   {{- end -}}
-  {{- if eq $.Values.zts.certSigner "crypki" -}}
+  {{- if eq $signer "crypki" -}}
     {{- $pod := $resource.spec.template.spec -}}
     {{- $_ := set $pod "volumes" (append $pod.volumes (dict "name" "crypki-client" "secret" (dict "secretName" $.Values.crypki.tls.clientSecret))) -}}
     {{- range $pod.containers -}}
@@ -238,7 +237,7 @@
       {{- end -}}
     {{- end -}}
   {{- end -}}
-  {{- if eq $.Values.zts.certSigner "keystore" -}}
+  {{- if eq $signer "selfsigned" -}}
     {{- $zts := index $resource.spec.template.spec.containers 0 -}}
     {{- $truststore := dict
       "name" "showcase-zts-truststore"
@@ -250,7 +249,7 @@
     -}}
     {{- $_ := set $resource.spec.template.spec "initContainers" (prepend $resource.spec.template.spec.initContainers $truststore) -}}
   {{- end -}}
-  {{- if eq $.Values.zts.certSigner "vault" -}}
+  {{- if eq $signer "vault" -}}
     {{- $pod := $resource.spec.template.spec -}}
     {{- range $pod.containers -}}
       {{- if eq .name "athenz-zts-server" -}}
@@ -259,7 +258,7 @@
       {{- end -}}
     {{- end -}}
   {{- end -}}
-  {{- $settings := printf "%s|%s|%s|%s|%s" $.Values.zts.certSigner $.Values.zts.changeLogStore $.Values.rustfs.bucket $.Values.rustfs.region $.Values.rustfs.endpoint -}}
+  {{- $settings := printf "%s|%s|%s|%s|%s" $signer $.Values.zts.changeLogStore $.Values.rustfs.bucket $.Values.rustfs.region $.Values.rustfs.endpoint -}}
   {{- $annotations := $resource.spec.template.metadata.annotations | default dict -}}
   {{- $_ := set $annotations "checksum/showcase-zts-settings" (sha256sum $settings) -}}
   {{- $_ := set $resource.spec.template.metadata "annotations" $annotations -}}
@@ -303,6 +302,13 @@
       {{- end -}}
     {{- end -}}
   {{- end -}}
+{{- end -}}
+{{- if and (eq $phase "core") (eq $resource.kind "Deployment") (has $name (list "athenz-zms-server" "athenz-zts-server" "athenz-ui")) -}}
+  {{- $pod := $resource.spec.template.spec -}}
+  {{- $ready := dict "name" "pki-ready" "secret" (dict "secretName" "showcase-core-pki" "items" (list (dict "key" "ready" "path" "ready"))) -}}
+  {{- $_ := set $pod "volumes" (append $pod.volumes $ready) -}}
+  {{- $container := first $pod.containers -}}
+  {{- $_ := set $container "volumeMounts" (append $container.volumeMounts (dict "name" "pki-ready" "mountPath" "/var/run/showcase/pki" "readOnly" true)) -}}
 {{- end -}}
 {{- $phaseOverrides := index $.Values.overrides $phase | default dict -}}
 {{- $kindOverrides := index $phaseOverrides $resource.kind | default dict -}}

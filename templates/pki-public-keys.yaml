@@ -91,7 +91,7 @@ spec:
               for name in zts ui zms-syncer identityprovider authorizer authzenvoy authzwebhook authzproxy client; do
                 openssl pkey -in "/pki/${name}.private.pem" -pubout -out "/public/${name}.public.pem"
               done
-              {{- if eq .Values.zts.certSigner "keystore" }}
+              {{- if eq (include "athenz-showcase.signer" .) "selfsigned" }}
               # ZTS derives its issuer key identifier from PKCS#1 bytes, while
               # Helm's genCA uses a different identifier. Trust both CA
               # certificates so the initial and ZTS-issued leaves validate.

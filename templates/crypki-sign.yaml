@@ -1,4 +1,4 @@
-{{- if eq .Values.phase "crypki" }}
+{{- if and (eq .Values.phase "crypki") (include "athenz-showcase.legacyPki" .) }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
