@@ -97,3 +97,21 @@ athenz-idp-keys athenz-idp-certs athenz-zms-syncer-keys athenz-zms-syncer-certs 
 {{- end }}
 {{- toYaml $tls -}}
 {{- end -}}
+
+{{/* A reinstalled legacy backend must preserve certificates already published by PKI. */}}
+{{- define "athenz-showcase.legacyIssuers" -}}
+{{- with lookup "v1" "Secret" "athenz" "showcase-pki" -}}
+  {{- $signer := index (.metadata.annotations | default dict) "showcase.athenz.io/cert-signer" -}}
+  {{- if and $.Release.IsInstall $signer (ne $signer $.Values.phase) -}}
+    {{- fail "the selected backend differs from the existing PKI signer; migrate the issuer before installing it" -}}
+  {{- end -}}
+  {{- if index .data "zms.cert.pem" -}}
+    {{- $bundle := required "the existing PKI is missing its issuing CA" (index .data "ca.cert.pem") | b64dec -}}
+    {{- $hashes := list -}}
+    {{- range regexFindAll "-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----" $bundle -1 -}}
+      {{- $hashes = append $hashes (regexReplaceAll "[[:space:]]" . "" | sha256sum) -}}
+    {{- end -}}
+    {{- required "the existing PKI has no issuer certificates" (join " " $hashes) -}}
+  {{- end -}}
+{{- end -}}
+{{- end -}}

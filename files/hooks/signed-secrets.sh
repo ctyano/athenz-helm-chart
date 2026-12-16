@@ -1,3 +1,12 @@
+# On a legacy reinstall only the original backend can serve the existing clients.
+if [ -n "$EXISTING_ISSUERS" ]; then
+    digest=$(tr -d '[:space:]' < ca.cert.pem | sha256sum)
+    for expected in $EXISTING_ISSUERS; do
+        if [ "${digest%% *}" = "$expected" ]; then exit 0; fi
+    done
+    echo 'The signing CA changed. Restore the issuer or migrate trust before signing.' >&2
+    exit 1
+fi
 names='zms zts athenz_admin ui idp zms-syncer'
 for name in $names; do sign "$name"; done
 store() {
@@ -6,6 +15,7 @@ store() {
     write_secret "$mode" athenz "$secret" Opaque "$@"
 }
 if [ "$mode" = upsert ]; then
+    fetch_approle
     store "$VAULT_APPROLE_SECRET_NAME" --rawfile role_id role_id --rawfile secret_id secret_id
 fi
 store athenz-zts-certs --rawfile zts.cert.pem zts.cert.pem

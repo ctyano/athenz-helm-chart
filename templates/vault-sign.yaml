@@ -73,6 +73,8 @@ spec:
           imagePullPolicy: {{ .Values.imagePullPolicy }}
           command: ["/bin/sh", "-ec"]
           env:
+            - name: EXISTING_ISSUERS
+              value: {{ include "athenz-showcase.legacyIssuers" . | quote }}
             - name: VAULT_TOKEN
               value: {{ .Values.vault.rootToken | quote }}
             - name: VAULT_APPROLE_SECRET_NAME

@@ -103,6 +103,9 @@ spec:
         - name: sign-and-store
           image: {{ include "athenz-showcase.image" (list . .Values.pki.apiImage) | quote }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
+          env:
+            - name: EXISTING_ISSUERS
+              value: {{ include "athenz-showcase.legacyIssuers" . | quote }}
           command: ["/bin/sh", "-ec"]
           args:
             - |
