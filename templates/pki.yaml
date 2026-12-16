@@ -211,7 +211,7 @@ stringData:
 apiVersion: v1
 kind: Secret
 metadata:
-  name: {{ .Values.crypki.tls.serverSecret }}
+  name: {{ .Values.crypki.tls.serverSecret | quote }}
   namespace: crypki
 type: Opaque
 stringData:
@@ -220,7 +220,7 @@ stringData:
 apiVersion: v1
 kind: Secret
 metadata:
-  name: {{ .Values.crypki.tls.clientSecret }}
+  name: {{ .Values.crypki.tls.clientSecret | quote }}
   namespace: athenz
 type: Opaque
 stringData:

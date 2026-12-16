@@ -64,7 +64,7 @@ spec:
               {{- end }}
         - name: client
           secret:
-            secretName: {{ .Values.crypki.tls.clientSecret }}
+            secretName: {{ .Values.crypki.tls.clientSecret | quote }}
         - name: csr
           emptyDir: {}
       initContainers:
