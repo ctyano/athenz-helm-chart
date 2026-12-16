@@ -2,16 +2,17 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: vault
   labels:
-    app.kubernetes.io/name: vault
     app.kubernetes.io/instance: vault
+    app.kubernetes.io/name: vault
+  name: vault
+  namespace: vault
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app.kubernetes.io/name: vault
       app.kubernetes.io/instance: vault
+      app.kubernetes.io/name: vault
   strategy:
     rollingUpdate:
       maxSurge: 0
@@ -20,26 +21,11 @@ spec:
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: vault
         app.kubernetes.io/instance: vault
+        app.kubernetes.io/name: vault
     spec:
-      restartPolicy: Always
-      dnsPolicy: "ClusterFirst"
-      volumes:
-        - name: vault-bootstrap
-          emptyDir: {}
-        - name: vault-bootstrap-config
-          configMap:
-            name: vault-bootstrap
-            defaultMode: 0555
-        - name: envoy-config
-          configMap:
-            name: envoy-config
       containers:
-        - name: vault
-          image: docker.io/hashicorp/vault:latest
-          imagePullPolicy: IfNotPresent
-          command:
+        - command:
             - vault
             - server
             - -dev
@@ -48,38 +34,38 @@ spec:
           env:
             - name: TZ
               value: Asia/Tokyo
-          ports:
-            - name: http
-              containerPort: 8200
-              protocol: TCP
-          readinessProbe:
-            initialDelaySeconds: 0
-            periodSeconds: 5
-            failureThreshold: 3
-            httpGet:
-              path: /v1/sys/health
-              port: 8200
-          livenessProbe:
-            initialDelaySeconds: 0
-            periodSeconds: 10
-            failureThreshold: 3
-            httpGet:
-              path: /v1/sys/health
-              port: 8200
-          resources:
-            limits:
-              memory: 256Mi
-              cpu: 500m
-            requests:
-              memory: 128Mi
-              cpu: 100m
-          volumeMounts:
-            - name: vault-bootstrap
-              mountPath: /vault/bootstrap
-        - name: vault-bootstrap
           image: docker.io/hashicorp/vault:latest
           imagePullPolicy: IfNotPresent
-          command:
+          livenessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /v1/sys/health
+              port: 8200
+            initialDelaySeconds: 0
+            periodSeconds: 10
+          name: vault
+          ports:
+            - containerPort: 8200
+              name: http
+              protocol: TCP
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /v1/sys/health
+              port: 8200
+            initialDelaySeconds: 0
+            periodSeconds: 5
+          resources:
+            limits:
+              cpu: 500m
+              memory: 256Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          volumeMounts:
+            - mountPath: /vault/bootstrap
+              name: vault-bootstrap
+        - command:
             - /bin/sh
             - /vault/config/bootstrap.sh
           env:
@@ -89,23 +75,23 @@ spec:
               value: root
             - name: TZ
               value: Asia/Tokyo
+          image: docker.io/hashicorp/vault:latest
+          imagePullPolicy: IfNotPresent
+          name: vault-bootstrap
           resources:
             limits:
-              memory: 256Mi
               cpu: 100m
+              memory: 256Mi
             requests:
-              memory: 128Mi
               cpu: 50m
+              memory: 128Mi
           volumeMounts:
-            - name: vault-bootstrap-config
-              mountPath: /vault/config/bootstrap.sh
+            - mountPath: /vault/config/bootstrap.sh
+              name: vault-bootstrap-config
               subPath: bootstrap.sh
-            - name: vault-bootstrap
-              mountPath: /vault/bootstrap
-        - name: athenz-cli
-          image: ghcr.io/ctyano/athenz-cli:latest
-          imagePullPolicy: IfNotPresent
-          command:
+            - mountPath: /vault/bootstrap
+              name: vault-bootstrap
+        - command:
             - sleep
             - infinity
           env:
@@ -115,40 +101,55 @@ spec:
               value: https://athenz-zms-server.athenz:4443/zms/v1
             - name: ZTS
               value: https://athenz-zts-server.athenz:4443/zts/v1
+          image: ghcr.io/ctyano/athenz-cli:latest
+          imagePullPolicy: IfNotPresent
+          name: athenz-cli
           resources:
             limits:
-              memory: 128Mi
               cpu: 100m
+              memory: 128Mi
             requests:
-              memory: 64Mi
               cpu: 50m
-        - name: envoy
-          image: ghcr.io/ctyano/certsigner-envoy:latest
-          imagePullPolicy: IfNotPresent
-          command:
+              memory: 64Mi
+        - command:
             - envoy
             - -c
             - /etc/envoy/envoy.yaml
             - -l
             - debug
+          image: ghcr.io/ctyano/certsigner-envoy:latest
+          imagePullPolicy: IfNotPresent
+          name: envoy
           ports:
-            - name: envoy-http
-              containerPort: 10000
+            - containerPort: 10000
+              name: envoy-http
               protocol: TCP
-            - name: envoy-dex
-              containerPort: 5556
+            - containerPort: 5556
+              name: envoy-dex
               protocol: TCP
-            - name: envoy-keycloak
-              containerPort: 18080
+            - containerPort: 18080
+              name: envoy-keycloak
               protocol: TCP
           resources:
             limits:
-              memory: 128Mi
               cpu: 200m
+              memory: 128Mi
             requests:
-              memory: 64Mi
               cpu: 50m
+              memory: 64Mi
           volumeMounts:
-            - name: envoy-config
-              mountPath: /etc/envoy/envoy.yaml
+            - mountPath: /etc/envoy/envoy.yaml
+              name: envoy-config
               subPath: envoy.yaml
+      dnsPolicy: ClusterFirst
+      restartPolicy: Always
+      volumes:
+        - emptyDir: {}
+          name: vault-bootstrap
+        - configMap:
+            defaultMode: 365
+            name: vault-bootstrap
+          name: vault-bootstrap-config
+        - configMap:
+            name: envoy-config
+          name: envoy-config
