@@ -33,6 +33,22 @@
     {{- end -}}
   {{- end -}}
 {{- end -}}
+{{- if and (eq $phase "crypki") (eq $resource.kind "Deployment") -}}
+  {{- range $resource.spec.template.spec.volumes -}}
+    {{- if eq .name "crypki-keys" -}}
+      {{- $_ := set .secret "secretName" $.Values.crypki.tls.serverSecret -}}
+      {{- $items := list -}}
+      {{- range (list "ca.crt" "server.crt" "server.key" "client.crt" "client.key") -}}
+        {{- $items = append $items (dict "key" . "path" .) -}}
+      {{- end -}}
+      {{- $_ := set .secret "items" $items -}}
+    {{- end -}}
+    {{- if eq .name "athenz-crypki-cacert" -}}
+      {{- $_ := set .secret "secretName" $.Values.crypki.tls.serverSecret -}}
+      {{- $_ := set .secret "items" (list (dict "key" "ca.crt" "path" "ca-certificates.crt")) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
 {{- if eq $phase "vault" -}}
   {{- $_ := set $resource.metadata "namespace" "vault" -}}
   {{- if eq $resource.kind "Deployment" -}}
@@ -171,6 +187,15 @@
   {{- $_ := set $zts "volumeMounts" (append $zts.volumeMounts (dict
     "name" "showcase-ca-response" "mountPath" "/var/run/athenz/ca-response" "readOnly" true)) -}}
   {{- range $pod.volumes -}}
+    {{- if eq .name "athenz-zts-keys" -}}
+      {{- $items := list -}}
+      {{- range .secret.items -}}
+        {{- if and (ne .key "crypki.private.pem") (or (ne .key "ca.private.pem") (eq $.Values.zts.certSigner "keystore")) -}}
+          {{- $items = append $items . -}}
+        {{- end -}}
+      {{- end -}}
+      {{- $_ := set .secret "items" $items -}}
+    {{- end -}}
     {{- if eq .name "athenz-zts-certs" -}}
       {{- $items := list -}}
       {{- range .secret.items -}}
@@ -179,8 +204,20 @@
       {{- $_ := set .secret "items" $items -}}
     {{- end -}}
   {{- end -}}
+  {{- range $pod.initContainers -}}
+    {{- if eq .name "zms-cli" -}}
+      {{- range .volumeMounts -}}
+        {{- if eq .name "athenz-zts-keys" -}}
+          {{- $_ := set . "mountPath" "/athenz/zts/zts.public.pem" -}}
+          {{- $_ := set . "subPath" "zts.public.pem" -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
   {{- range $zts.env -}}
-    {{- if has .name (list "ZTS_SIGNER_TRUSTSTORE_PEM_PATH" "ZTS_SIGNER_KEYSTORE_CERT_PEM_PATH") -}}
+    {{- if and (eq $.Values.zts.certSigner "vault") (has .name (list "ZTS_SIGNER_KEYSTORE_CERT_PEM_PATH" "ZTS_SIGNER_KEYSTORE_KEY_PEM_PATH")) -}}
+      {{- $_ := set . "value" "" -}}
+    {{- else if has .name (list "ZTS_SIGNER_TRUSTSTORE_PEM_PATH" "ZTS_SIGNER_KEYSTORE_CERT_PEM_PATH") -}}
       {{- $_ := set . "value" "/etc/ssl/certs/ca-certificates.crt" -}}
       {{- if and (eq $.Values.zts.certSigner "keystore") (eq .name "ZTS_SIGNER_KEYSTORE_CERT_PEM_PATH") -}}
         {{- $_ := set . "value" "/var/run/athenz/truststore/ca.cert.pem" -}}
@@ -189,7 +226,7 @@
   {{- end -}}
   {{- if eq $.Values.zts.certSigner "crypki" -}}
     {{- $pod := $resource.spec.template.spec -}}
-    {{- $_ := set $pod "volumes" (append $pod.volumes (dict "name" "crypki-client" "secret" (dict "secretName" "crypki-client"))) -}}
+    {{- $_ := set $pod "volumes" (append $pod.volumes (dict "name" "crypki-client" "secret" (dict "secretName" $.Values.crypki.tls.clientSecret))) -}}
     {{- range $pod.containers -}}
       {{- if eq .name "athenz-zts-server" -}}
         {{- $_ := set . "volumeMounts" (append .volumeMounts (dict "name" "crypki-client" "mountPath" "/var/run/athenz/crypki-client" "readOnly" true)) -}}
@@ -215,12 +252,10 @@
   {{- end -}}
   {{- if eq $.Values.zts.certSigner "vault" -}}
     {{- $pod := $resource.spec.template.spec -}}
-    {{- $_ := set $pod "volumes" (append $pod.volumes (dict "name" "vault-approle" "secret" (dict "secretName" "vault-approle"))) -}}
     {{- range $pod.containers -}}
       {{- if eq .name "athenz-zts-server" -}}
-        {{- $_ := set . "env" (append .env (dict "name" "ATHENZ__ZTS__VAULT__APPROLE_ROLE_ID" "valueFrom" (dict "secretKeyRef" (dict "name" "vault-approle" "key" "role_id")))) -}}
-        {{- $_ := set . "env" (append .env (dict "name" "ATHENZ__ZTS__VAULT__APPROLE_SECRET_ID" "valueFrom" (dict "secretKeyRef" (dict "name" "vault-approle" "key" "secret_id")))) -}}
-        {{- $_ := set . "volumeMounts" (append .volumeMounts (dict "name" "vault-approle" "mountPath" "/var/run/athenz/vault" "readOnly" true)) -}}
+        {{- $_ := set . "env" (append .env (dict "name" "ATHENZ__ZTS__VAULT__APPROLE_ROLE_ID" "valueFrom" (dict "secretKeyRef" (dict "name" $.Values.vault.appRoleSecret "key" "role_id")))) -}}
+        {{- $_ := set . "env" (append .env (dict "name" "ATHENZ__ZTS__VAULT__APPROLE_SECRET_ID" "valueFrom" (dict "secretKeyRef" (dict "name" $.Values.vault.appRoleSecret "key" "secret_id")))) -}}
       {{- end -}}
     {{- end -}}
   {{- end -}}

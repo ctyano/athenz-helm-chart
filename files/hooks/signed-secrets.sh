@@ -6,7 +6,7 @@ store() {
     write_secret "$mode" athenz "$secret" Opaque "$@"
 }
 if [ "$mode" = upsert ]; then
-    store vault-approle --rawfile role_id role_id --rawfile secret_id secret_id
+    store "$VAULT_APPROLE_SECRET_NAME" --rawfile role_id role_id --rawfile secret_id secret_id
 fi
 store athenz-zts-certs --rawfile zts.cert.pem zts.cert.pem
 store athenz-cacert --rawfile ca.cert.pem ca.cert.pem

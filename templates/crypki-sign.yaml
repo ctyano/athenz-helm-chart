@@ -57,9 +57,14 @@ spec:
         - name: pki
           secret:
             secretName: showcase-pki
+            items:
+              {{- range (list "zms" "zts" "athenz_admin" "ui" "idp" "zms-syncer") }}
+              - key: {{ . }}.private.pem
+                path: {{ . }}.private.pem
+              {{- end }}
         - name: client
           secret:
-            secretName: crypki-client
+            secretName: {{ .Values.crypki.tls.clientSecret }}
         - name: csr
           emptyDir: {}
       initContainers:

@@ -51,6 +51,19 @@ pki:
   # CLI image (sh, curl and jq) for patching PKI Secrets and calling the Crypki signing API.
   apiImage: ghcr.io/athenz-community/athenz-cli:latest
 
+crypki:
+  tls:
+    # Supply both Secrets yourself when true. Used only with zts.certSigner=crypki.
+    existing: false
+    # The server Secret in crypki also includes the client pair for its readiness probe.
+    serverSecret: crypki-keys
+    # The client Secret in athenz holds ca.crt, client.crt and client.key.
+    clientSecret: crypki-client
+    # null inherits pki.validityDays. Example: 365.
+    validityDays: null
+    caCommonName: Crypki transport CA
+    serverDNSNames: [localhost, crypki-softhsm, crypki-softhsm.crypki]
+
 # Core server properties. In a values override file, copy the examples below
 # with the server name as the top-level key. Use lowercase dotted athenz.*
 # names and single-token values. Quote strings when their spelling matters.
@@ -73,11 +86,14 @@ zts:
   #     athenz.graceful_shutdown_timeout: 45000
   properties: {}
   # For crypki or vault, install the matching signer phase before core.
+  # Set the same signer on the pki and core releases before installing either.
   certSigner: keystore # keystore, crypki, or vault
   # Start with zms. Upgrade core to s3 after the first successful syncer Job.
   changeLogStore: zms # zms or s3
 
 vault:
+  # Secret in athenz with role_id and secret_id for ZTS.
+  appRoleSecret: vault-approle
   rootToken: root # development Vault token used by the existing showcase
   # Supply script contents with --set-file vault.bootstrapScript=./bootstrap.sh.
   bootstrapScript: "" # optional replacement for the bundled bootstrap script

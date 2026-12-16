@@ -34,33 +34,6 @@ subjects:
   - kind: ServiceAccount
     name: showcase-pki
     namespace: athenz
-{{- if not .Values.pki.existing }}
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: {{ .Release.Name }}-showcase-pki
-  namespace: crypki
-rules:
-  - apiGroups: [""]
-    resources: ["secrets"]
-    resourceNames: ["crypki-keys"]
-    verbs: ["patch"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: {{ .Release.Name }}-showcase-pki
-  namespace: crypki
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: {{ .Release.Name }}-showcase-pki
-subjects:
-  - kind: ServiceAccount
-    name: showcase-pki
-    namespace: athenz
-{{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -115,9 +88,10 @@ spec:
           command: ["/bin/sh", "-ec"]
           args:
             - |
-              for name in ca zts ui zms-syncer identityprovider authorizer authzenvoy authzwebhook authzproxy client; do
+              for name in zts ui zms-syncer identityprovider authorizer authzenvoy authzwebhook authzproxy client; do
                 openssl pkey -in "/pki/${name}.private.pem" -pubout -out "/public/${name}.public.pem"
               done
+              {{- if eq .Values.zts.certSigner "keystore" }}
               # ZTS derives its issuer key identifier from PKCS#1 bytes, while
               # Helm's genCA uses a different identifier. Trust both CA
               # certificates so the initial and ZTS-issued leaves validate.
@@ -129,6 +103,7 @@ spec:
                 -addext 'keyUsage=critical,keyCertSign,cRLSign' \
                 -out /public/zts-issuer.pem
               cat /pki/ca.cert.pem /public/zts-issuer.pem > /public/ca.bundle.pem
+              {{- end }}
           volumeMounts:
             - name: pki
               mountPath: /pki

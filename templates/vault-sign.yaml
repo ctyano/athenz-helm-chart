@@ -18,6 +18,11 @@ spec:
         - name: pki
           secret:
             secretName: showcase-pki
+            items:
+              {{- range (list "zms" "zts" "athenz_admin" "ui" "idp" "zms-syncer") }}
+              - key: {{ . }}.private.pem
+                path: {{ . }}.private.pem
+              {{- end }}
         - name: csr
           emptyDir: {}
       initContainers:
@@ -70,6 +75,8 @@ spec:
           env:
             - name: VAULT_TOKEN
               value: {{ .Values.vault.rootToken | quote }}
+            - name: VAULT_APPROLE_SECRET_NAME
+              value: {{ .Values.vault.appRoleSecret | quote }}
           args:
             - |
 {{ .Files.Get "files/hooks/api.sh" | indent 14 }}

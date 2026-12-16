@@ -33,12 +33,12 @@ You can install `core` as the first Helm release when the `athenz` namespace and
 | `athenz-cacert` | `ca.cert.pem` (trusted CA bundle) |
 | `athenz-zms-keys` | `zms.private.pem` |
 | `athenz-zms-certs` | `zms.cert.pem` |
-| `athenz-zts-keys` | `zts.private.pem`, `zts.public.pem`, `ca.private.pem` (ZTS signing CA key), `crypki.private.pem` |
+| `athenz-zts-keys` | `zts.private.pem`, `zts.public.pem`, `ca.private.pem` (ZTS signing CA key) |
 | `athenz-zts-certs` | `zts.cert.pem` |
 | `athenz-ui-keys` | `ui.private.pem`, `ui.public.pem`, `ui.cert.pem` |
 | `athenz-admin-keys` | `athenz_admin.private.pem`, `athenz_admin.cert.pem` (client credentials used by ZTS initialization) |
 
-Use matching PEM key pairs for each identity. You can derive the public keys with OpenSSL, for example by running `openssl pkey -in zts.private.pem -pubout -out zts.public.pem` in the prepared ZTS key directory. With the default configuration, the certificate common names are `sys.auth.zms`, `sys.auth.zts`, `sys.auth.webui` and `user.athenz_admin`. Include the service names used by clients and probes in the server certificates’ DNS SANs (for example, `athenz-zms-server.athenz`, `athenz-zts-server.athenz` and `athenz-ui.athenz`). Include the trusted issuers for the initial service certificates and ZTS-issued certificates in `athenz-cacert/ca.cert.pem`. The ZTS truststore imports every certificate in this PEM file. If one CA issues both, a single certificate suffices. The keystore signer selects the certificate in this same bundle that matches `ca.private.pem`. If multiple certificates share the signing key, place the intended ZTS issuer last among the matches. The ZTS volume also projects `crypki.private.pem`; for the keystore signer this entry can be an empty file.
+Use matching PEM key pairs for each identity. You can derive the public keys with OpenSSL, for example by running `openssl pkey -in zts.private.pem -pubout -out zts.public.pem` in the prepared ZTS key directory. With the default configuration, the certificate common names are `sys.auth.zms`, `sys.auth.zts`, `sys.auth.webui` and `user.athenz_admin`. Include the service names used by clients and probes in the server certificates’ DNS SANs (for example, `athenz-zms-server.athenz`, `athenz-zts-server.athenz` and `athenz-ui.athenz`). Include the trusted issuers for the initial service certificates and ZTS-issued certificates in `athenz-cacert/ca.cert.pem`. The ZTS truststore imports every certificate in this PEM file. If one CA issues both, a single certificate suffices. The keystore signer selects the certificate in this same bundle that matches `ca.private.pem`. If multiple certificates share the signing key, place the intended ZTS issuer last among the matches.
 
 When upgrading an existing keystore installation, verify that the bundle includes the current ZTS issuer before upgrading `core`. Upgrade `core` before removing legacy CA entries from externally managed Secrets so that replacement Pods use the new projection.
 
@@ -64,12 +64,18 @@ kubectl -n athenz get deployments,statefulsets
 
 The namespace and supplied Secrets remain under their existing ownership when the core release is upgraded or uninstalled. If you later add bootstrap phases such as `identityprovider` or `workloads`, also provision their service keys and the `showcase-pki` ServiceAccount and RBAC used by their hooks. Those resources are normally created by the PKI phase. See [PKI Secrets](templates/pki.yaml) and [bootstrap RBAC](templates/pki-public-keys.yaml).
 
+### Choose the certificate issuer
+
+Set `zts.certSigner` in a shared values file for the PKI and core releases. With `keystore`, PKI prepares the local CA and ZTS mounts its signing key. With `crypki` or `vault`, PKI prepares the leaf private keys, and the backend phase signs their CSRs and publishes its CA certificate before core starts. The SoftHSM or Vault PKI holds the issuer key. Choose the issuer before the initial PKI install. Changing an established issuer requires migrating trust and reissuing certificates. For upgrades from an older chart, upgrade any installed Crypki and core releases first so they use the new Secret projections. Then upgrade PKI with the signer already in use. Helm release history can still contain previously provisioned keys.
+
+Crypki uses a separate CA for its server and client TLS handshake. The chart generates this CA only to issue the TLS pair for each endpoint and stores only its public certificate. To supply those credentials yourself, set `crypki.tls.existing=true` in the shared values file. Provide `ca.crt`, `server.crt`, `server.key`, `client.crt` and `client.key` in `crypki.tls.serverSecret` in namespace `crypki`, and `ca.crt`, `client.crt` and `client.key` in `crypki.tls.clientSecret` in namespace `athenz`. The Crypki readiness probe uses the client credentials. For core-first installs with an external signer, omit `ca.private.pem`, supply the backend-issued leaf certificates and CA bundle, and provision the Crypki client Secret or the Secret named by `vault.appRoleSecret` with keys `role_id` and `secret_id` before installing core.
+
 ### Crypki and user authentication
 
 For a new installation, install Crypki before Athenz. The `crypki` phase's hook Job waits for Crypki to become ready and then re-signs the Athenz certificates.
 
 ```sh
-helm upgrade --install showcase-pki . -n default --set phase=pki --wait --timeout 15m
+helm upgrade --install showcase-pki . -n default --set phase=pki --set zts.certSigner=crypki --wait --timeout 15m
 helm upgrade --install showcase-crypki . -n default --set phase=crypki --wait --timeout 15m
 helm upgrade --install showcase-core . -n default --set phase=core --set zts.certSigner=crypki --wait --timeout 15m
 helm upgrade --install showcase-oauth2 . -n default --set phase=oauth2 --wait --timeout 15m
@@ -92,7 +98,7 @@ The `rustfs` phase adds a virtual hosted-style S3 rewrite rule to CoreDNS and cr
 ### Vault certificate signing
 
 ```sh
-helm upgrade --install showcase-pki . -n default --set phase=pki --wait --timeout 15m
+helm upgrade --install showcase-pki . -n default --set phase=pki --set zts.certSigner=vault --wait --timeout 15m
 helm upgrade --install showcase-vault . -n default --set phase=vault --wait --timeout 15m
 helm upgrade --install showcase-core . -n default --set phase=core --set zts.certSigner=vault --wait --timeout 15m
 helm upgrade --install showcase-identityprovider . -n default --set phase=identityprovider --wait --timeout 15m
@@ -180,7 +186,7 @@ overrides:
 
 Use `overrides` to adjust individual settings in ConfigMaps or resource requests. To change a container image, use `images.<basename>` because an override would replace the entire container list.
 
-To install into existing namespaces, set `namespaces.create=false` in every phase. To use existing Secrets, set `pki.existing=true` and prepare the Secrets and public keys named in `pki.yaml` beforehand. When using `crypki`, `showcase-pki` and `crypki-client` are also required.
+To install into existing namespaces, set `namespaces.create=false` in every phase. To use existing Secrets, set `pki.existing=true` and prepare the Secrets and public keys named in `pki.yaml` beforehand. The backend signing Jobs read the leaf keys from `showcase-pki`. With Crypki, provision the transport Secrets described above.
 
 ## Uninstallation
 

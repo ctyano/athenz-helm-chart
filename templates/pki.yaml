@@ -10,42 +10,64 @@ kind: Namespace
 metadata:
   name: crypki
 {{- end }}
+{{- $signer := .Values.zts.certSigner }}
+{{- if not (has $signer (list "keystore" "crypki" "vault")) }}{{ fail "zts.certSigner must be keystore, crypki, or vault" }}{{ end }}
 {{- if not .Values.pki.existing }}
 {{- $stored := lookup "v1" "Secret" "athenz" "showcase-pki" -}}
 {{- $material := dict -}}
 {{- if and $stored $stored.data -}}
+  {{- $previous := index ($stored.metadata.annotations | default dict) "showcase.athenz.io/cert-signer" -}}
+  {{- if and $previous (ne $previous $signer) -}}
+    {{- fail "the existing showcase-pki Secret belongs to a different signer; migrate the issuer and trust before changing zts.certSigner" -}}
+  {{- end -}}
+  {{- if not $previous -}}
+    {{- /* Older releases copied the initial issuer into the transport CA entry.
+          A backend signing Job later replaced ca.cert.pem with its own issuer. */ -}}
+    {{- $external := ne (index $stored.data "ca.cert.pem") (index $stored.data "crypki-tls-ca.cert.pem") -}}
+    {{- if ne $external (ne $signer "keystore") -}}
+      {{- fail "set zts.certSigner to the issuer already used by this legacy PKI release before upgrading" -}}
+    {{- end -}}
+  {{- end -}}
   {{- range $name, $encoded := $stored.data -}}
-    {{- $_ := set $material $name ($encoded | b64dec) -}}
+    {{- if and (not (hasPrefix "crypki" $name)) (or (ne $name "ca.private.pem") (eq $signer "keystore")) -}}
+      {{- $_ := set $material $name ($encoded | b64dec) -}}
+    {{- end -}}
   {{- end -}}
 {{- else -}}
-  {{- $ca := genCA .Values.pki.caCommonName (int .Values.pki.validityDays) -}}
-  {{- $_ := set $material "ca.cert.pem" $ca.Cert -}}
-  {{- $_ := set $material "crypki-tls-ca.cert.pem" $ca.Cert -}}
-  {{- $_ := set $material "ca.private.pem" $ca.Key -}}
+  {{- $ca := dict -}}
+  {{- if eq $signer "keystore" -}}
+    {{- $ca = genCA .Values.pki.caCommonName (int .Values.pki.validityDays) -}}
+    {{- $_ := set $material "ca.cert.pem" $ca.Cert -}}
+    {{- $_ := set $material "ca.private.pem" $ca.Key -}}
+  {{- end -}}
   {{- $certs := list
     (dict "name" "zms" "cn" "sys.auth.zms" "dns" (list "localhost" "athenz-zms-server" "athenz-zms-server.athenz"))
     (dict "name" "zts" "cn" "sys.auth.zts" "dns" (list "localhost" "athenz-zts-server" "athenz-zts-server.athenz"))
     (dict "name" "athenz_admin" "cn" "user.athenz_admin" "dns" (list "localhost"))
     (dict "name" "ui" "cn" "sys.auth.webui" "dns" (list "localhost" "athenz-ui" "athenz-ui.athenz"))
-    (dict "name" "crypki" "cn" "crypki" "dns" (list "localhost" "crypki-softhsm" "crypki-softhsm.crypki"))
     (dict "name" "idp" "cn" "idp" "dns" (list "localhost" "oauth2" "oauth2.athenz"))
     (dict "name" "zms-syncer" "cn" "sys.auth.zms-syncer" "dns" (list "localhost"))
   -}}
   {{- range $certs -}}
-    {{- $pair := genSignedCert .cn (list "127.0.0.1") .dns (int $.Values.pki.validityDays) $ca -}}
-    {{- $_ := set $material (printf "%s.cert.pem" .name) $pair.Cert -}}
-    {{- $_ := set $material (printf "%s.private.pem" .name) $pair.Key -}}
+    {{- if eq $signer "keystore" -}}
+      {{- $pair := genSignedCert .cn (list "127.0.0.1") .dns (int $.Values.pki.validityDays) $ca -}}
+      {{- $_ := set $material (printf "%s.cert.pem" .name) $pair.Cert -}}
+      {{- $_ := set $material (printf "%s.private.pem" .name) $pair.Key -}}
+    {{- else -}}
+      {{- $_ := set $material (printf "%s.private.pem" .name) (genPrivateKey "rsa") -}}
+    {{- end -}}
   {{- end -}}
   {{- range (list "identityprovider" "authorizer" "authzenvoy" "authzwebhook" "authzproxy" "client") -}}
     {{- $_ := set $material (printf "%s.private.pem" .) (genPrivateKey "rsa") -}}
   {{- end -}}
-  {{- $_ := set $material "crypki-tls-admin.cert.pem" (index $material "athenz_admin.cert.pem") -}}
 {{- end }}
 ---
 apiVersion: v1
 kind: Secret
 metadata:
   name: showcase-pki
+  annotations:
+    showcase.athenz.io/cert-signer: {{ $signer | quote }}
   namespace: athenz
 type: Opaque
 data:
@@ -60,7 +82,7 @@ metadata:
   namespace: athenz
 type: Opaque
 stringData:
-  ca.cert.pem: {{ index $material "ca.cert.pem" | quote }}
+  ca.cert.pem: {{ index $material "ca.cert.pem" | default "" | quote }}
 ---
 apiVersion: v1
 kind: Secret
@@ -78,7 +100,7 @@ metadata:
   namespace: athenz
 type: Opaque
 stringData:
-  zms.cert.pem: {{ index $material "zms.cert.pem" | quote }}
+  zms.cert.pem: {{ index $material "zms.cert.pem" | default "" | quote }}
 ---
 apiVersion: v1
 kind: Secret
@@ -89,8 +111,9 @@ type: Opaque
 stringData:
   zts.private.pem: {{ index $material "zts.private.pem" | quote }}
   zts.public.pem: ""
+  {{- if eq $signer "keystore" }}
   ca.private.pem: {{ index $material "ca.private.pem" | quote }}
-  crypki.private.pem: {{ index $material "crypki.private.pem" | quote }}
+  {{- end }}
 ---
 apiVersion: v1
 kind: Secret
@@ -99,7 +122,7 @@ metadata:
   namespace: athenz
 type: Opaque
 stringData:
-  zts.cert.pem: {{ index $material "zts.cert.pem" | quote }}
+  zts.cert.pem: {{ index $material "zts.cert.pem" | default "" | quote }}
 ---
 apiVersion: v1
 kind: Secret
@@ -109,7 +132,7 @@ metadata:
 type: Opaque
 stringData:
   athenz_admin.private.pem: {{ index $material "athenz_admin.private.pem" | quote }}
-  athenz_admin.cert.pem: {{ index $material "athenz_admin.cert.pem" | quote }}
+  athenz_admin.cert.pem: {{ index $material "athenz_admin.cert.pem" | default "" | quote }}
 ---
 apiVersion: v1
 kind: Secret
@@ -120,7 +143,7 @@ type: Opaque
 stringData:
   ui.private.pem: {{ index $material "ui.private.pem" | quote }}
   ui.public.pem: ""
-  ui.cert.pem: {{ index $material "ui.cert.pem" | quote }}
+  ui.cert.pem: {{ index $material "ui.cert.pem" | default "" | quote }}
 ---
 apiVersion: v1
 kind: Secret
@@ -138,7 +161,7 @@ metadata:
   namespace: athenz
 type: Opaque
 stringData:
-  idp.cert.pem: {{ index $material "idp.cert.pem" | quote }}
+  idp.cert.pem: {{ index $material "idp.cert.pem" | default "" | quote }}
 ---
 apiVersion: v1
 kind: Secret
@@ -157,7 +180,7 @@ metadata:
   namespace: athenz
 type: Opaque
 stringData:
-  zms-syncer.cert.pem: {{ index $material "zms-syncer.cert.pem" | quote }}
+  zms-syncer.cert.pem: {{ index $material "zms-syncer.cert.pem" | default "" | quote }}
 ---
 apiVersion: v1
 kind: Secret
@@ -170,50 +193,38 @@ stringData:
   {{ . }}.private.pem: {{ index $material (printf "%s.private.pem" .) | quote }}
   {{ . }}.public.pem: ""
 {{- end }}
+{{- if and (eq $signer "crypki") (not .Values.crypki.tls.existing) }}
+{{- $tls := dict }}
+{{- $server := lookup "v1" "Secret" "crypki" .Values.crypki.tls.serverSecret }}
+{{- if $server }}
+  {{- range $key := list "ca.crt" "server.crt" "server.key" "client.crt" "client.key" }}
+    {{- $_ := set $tls $key (required (printf "missing %s in Crypki TLS Secret" $key) (index $server.data $key) | b64dec) }}
+  {{- end }}
+{{- else }}
+  {{- $days := int (default .Values.pki.validityDays .Values.crypki.tls.validityDays) }}
+  {{- $ca := genCA .Values.crypki.tls.caCommonName $days }}
+  {{- $serverPair := genSignedCert "crypki" (list "127.0.0.1") .Values.crypki.tls.serverDNSNames $days $ca }}
+  {{- $client := genSignedCert "crypki-client" nil nil $days $ca }}
+  {{- $tls = dict "ca.crt" $ca.Cert "server.crt" $serverPair.Cert "server.key" $serverPair.Key "client.crt" $client.Cert "client.key" $client.Key }}
+{{- end }}
 ---
 apiVersion: v1
 kind: Secret
 metadata:
-  name: crypki-client
+  name: {{ .Values.crypki.tls.serverSecret }}
+  namespace: crypki
+type: Opaque
+stringData:
+{{ toYaml $tls | indent 2 }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ .Values.crypki.tls.clientSecret }}
   namespace: athenz
 type: Opaque
 stringData:
-  ca.crt: {{ index $material "crypki-tls-ca.cert.pem" | quote }}
-  client.crt: {{ index $material "crypki.cert.pem" | quote }}
-  client.key: {{ index $material "crypki.private.pem" | quote }}
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: crypki-keys
-  namespace: crypki
-type: Opaque
-stringData:
-  ca.key: {{ index $material "ca.private.pem" | quote }}
-  ca.public.key: ""
-  server.key: {{ index $material "crypki.private.pem" | quote }}
-  client.key: {{ index $material "crypki.private.pem" | quote }}
-  ca.crt: {{ index $material "crypki-tls-ca.cert.pem" | quote }}
-  server.crt: {{ index $material "crypki.cert.pem" | quote }}
-  client.crt: {{ index $material "crypki.cert.pem" | quote }}
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: athenz-admin-keys
-  namespace: crypki
-type: Opaque
-stringData:
-  athenz_admin.private.pem: {{ index $material "athenz_admin.private.pem" | quote }}
-  athenz_admin.cert.pem: {{ index $material "crypki-tls-admin.cert.pem" | quote }}
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: athenz-crypki-cacert
-  namespace: crypki
-type: Opaque
-stringData:
-  ca.cert.pem: {{ index $material "crypki-tls-ca.cert.pem" | quote }}
+{{ pick $tls "ca.crt" "client.crt" "client.key" | toYaml | indent 2 }}
+{{- end }}
 {{- end }}
 {{- end }}
