@@ -10,6 +10,8 @@ Run the following commands from the repository root. Add the same `-f my-values.
 
 The chart name is `athenz-distribution`. Each phase has its own Helm release. The examples use `athenz-<phase>` for new installations, such as `athenz-core`. For an existing installation, run `helm list -n default` and use the installed release name when upgrading or uninstalling that phase.
 
+By default, the `core` bootstrap Job generates Athenz private keys inside the cluster. Helm release history can contain values and Secrets rendered by Helm, including generated Crypki transport credentials and legacy PKI material.
+
 ### Basic setup
 
 The default `selfsigned` setup starts with `core`. Its bootstrap Job generates a self-signed CA, signs the initial certificates, and prepares public keys for the optional phases. ZMS, ZTS, and the UI wait for the Job to validate the certificates. Keep `--wait-for-jobs` on upgrades so Helm also reports validation failures when the services are already running.
@@ -117,6 +119,8 @@ Athenz v1.12.52 derives the authority key identifier (AKI) in issued certificate
 
 For a new installation, install Crypki before Athenz. Once the Crypki release is ready, the core bootstrap Job sends it the Athenz CSRs.
 
+On shared clusters, replace the default passwords in `keycloak.adminPassword` and `keycloak.dbPassword` before installing `oauth2`.
+
 ```sh
 helm upgrade --install athenz-crypki . -n default --set phase=crypki --wait --timeout 15m
 helm upgrade --install athenz-core . -n default --set phase=core --set zts.certSigner=crypki --wait --wait-for-jobs --timeout 15m
@@ -126,6 +130,10 @@ helm upgrade --install athenz-oauth2 . -n default --set phase=oauth2 --wait --ti
 For the full setup, also install `athenz-identityprovider` and `athenz-workloads` from the basic setup after `athenz-core`. The `oauth2` phase installs Dex, Envoy, Keycloak, and a Postgres sidecar, then registers Keycloak's external users in Athenz. The original showcase realm is bundled with Keycloak.
 
 ### ZMS Domain Syncer
+
+- On shared clusters, override `rustfs.accessKey` and `rustfs.secretKey` or set `rustfs.createCredentialsSecret=false` to use an existing `rustfs-credentials` Secret.
+- With `rustfs.patchCoreDNS=true` (the default), the RustFS hook needs permission to read and patch the CoreDNS ConfigMap and Deployment in `kube-system`.
+- For the `syncer` PVC, use a default StorageClass that supports dynamic provisioning or select one with `syncer.storageClassName`.
 
 ```sh
 helm upgrade --install athenz-core . -n default --set phase=core --wait --wait-for-jobs --timeout 15m
@@ -210,8 +218,6 @@ Long-running `athenz-cli` containers in the core, Crypki and workload Deployment
 
 Set the Vault startup token with `vault.rootToken`. To change the Vault bootstrap or Envoy configuration, use `--set-file vault.bootstrapScript=...` and `--set-file vault.envoyConfig=...`.
 
-To use an existing `rustfs-credentials` Secret, set `rustfs.createCredentialsSecret=false`.
-
 Override fields in resources derived from Kustomize with `overrides.<phase>.<Kind>.<name>`. A list value replaces the entire list. For example:
 
 ```yaml
@@ -247,9 +253,3 @@ The chart package includes the [GPLv3](LICENSE) and
 [Apache-2.0](licenses/Apache-2.0.txt) texts and the [source notices](NOTICE.md).
 See the [Athenz Distribution source revision](files/upstream-source.md) for
 the version of the resources and configuration bundled with this chart.
-
-## CI validation
-
-[helm-lint.yaml](.github/workflows/helm-lint.yaml) runs `helm lint --strict` for every phase, each core signer, and the S3 change log store on pushes and pull requests to `main`. Its `build` job satisfies the required GitHub status check. From the chart root, run `bash scripts/test-core-pki.sh selfsigned` (or `external`, `crypki`, or `vault`) for an integration test in a disposable kind cluster. It requires Docker, kind, kubectl, Helm, jq, and OpenSSL. The test requests a certificate from ZTS, verifies its chain, and checks upgrades and uninstallation.
-
-Core generates its Athenz private keys inside the cluster. Values and Secrets rendered directly by Helm, including generated Crypki transport credentials and legacy PKI material, can appear in release history. The default Keycloak password and RustFS credentials are the same test values as in the original showcase; change them through values on shared clusters. The `rustfs` CoreDNS change requires access to the ConfigMap and Deployment in `kube-system`. The `syncer` PVC requires a StorageClass that supports dynamic provisioning.
