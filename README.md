@@ -131,7 +131,7 @@ For the full setup, also install `athenz-identityprovider` and `athenz-workloads
 
 ### ZMS Domain Syncer
 
-- On shared clusters, override `rustfs.accessKey` and `rustfs.secretKey` or set `rustfs.createCredentialsSecret=false` to use an existing `rustfs-credentials` Secret.
+- On shared clusters, override `rustfs.accessKey` and `rustfs.secretKey` or use an [existing RustFS Secret](#main-values).
 - With `rustfs.patchCoreDNS=true` (the default), the RustFS hook needs permission to read and patch the CoreDNS ConfigMap and Deployment in `kube-system`.
 - For the `syncer` PVC, use a default StorageClass that supports dynamic provisioning or select one with `syncer.storageClassName`.
 
@@ -217,6 +217,8 @@ The PKI, Crypki, Vault, identity provider and RustFS API hooks run shell scripts
 Long-running `athenz-cli` containers in the core, Crypki and workload Deployments start without the `athenz_admin` credential mount. Upgrading these releases replaces existing Pods that had the mount. The chart retains the bootstrap Secret for operations such as registration Jobs on install and upgrade. These Jobs finish and Helm deletes them on success. If a credential was copied from an earlier deployment, removing its mount cannot invalidate that copy.
 
 Set the Vault startup token with `vault.rootToken`. To change the Vault bootstrap or Envoy configuration, use `--set-file vault.bootstrapScript=...` and `--set-file vault.envoyConfig=...`.
+
+To use an existing `rustfs-credentials` Secret, set `rustfs.createCredentialsSecret=false`.
 
 Override fields in resources derived from Kustomize with `overrides.<phase>.<Kind>.<name>`. A list value replaces the entire list. For example:
 
