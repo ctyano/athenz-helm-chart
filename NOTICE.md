@@ -17,5 +17,5 @@ values, and Vault bootstrap script.
 
 The bundled Kubernetes manifests derive from the Kustomize resources in
 [this revision of Athenz Distribution](files/upstream-source.md). The same
-revision supplies the Keycloak realm and Vault Envoy configuration and pins
-the identity provider policy submodule.
+revision supplies the Keycloak realms, the agentgateway ZTS patch and the
+Vault Envoy configuration, and pins the identity provider policy submodule.

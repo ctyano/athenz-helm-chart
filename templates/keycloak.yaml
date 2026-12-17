@@ -1,4 +1,4 @@
-{{- if eq .Values.phase "oauth2" }}
+{{- if or (eq .Values.phase "oauth2") (and (eq .Values.phase "agentgateway") .Values.agentgateway.installKeycloak) }}
 {{- if .Values.namespaces.create }}
 apiVersion: v1
 kind: Namespace

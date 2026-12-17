@@ -1,5 +1,5 @@
 # Install each phase as a separate Helm release, in the order documented in README.md.
-# Choices: core, crypki, vault, identityprovider, workloads, oauth2, rustfs, syncer.
+# Choices: core, crypki, vault, identityprovider, workloads, oauth2, agentgateway, rustfs, syncer.
 # The pki phase remains available for upgrades of existing PKI releases.
 phase: core
 
@@ -16,6 +16,8 @@ registries:
   dockerio: docker.io
   # Quay mirror host or host/path, e.g. registry.example/quay.
   quayio: quay.io
+  # Mirror for cr.agentgateway.dev.
+  agentgateway: cr.agentgateway.dev
 # Tag for internal Athenz images. Use a tag published for all required images.
 athenzImageTag: latest
 # Full image references override the registry/tag calculation by original reference or image basename.
@@ -161,8 +163,14 @@ syncer:
   # null uses the default StorageClass. Example: standard (requires dynamic provisioning).
   storageClassName: null
 
+agentgateway:
+  # Enable the mcpdemo OAuth provider and credentials in the core release.
+  enabled: false
+  # In phase=agentgateway, set false to reuse Keycloak from the oauth2 release.
+  installKeycloak: true
+
 keycloak:
-  # The oauth2 phase follows the latest Keycloak release and the PostgreSQL Alpine series.
+  # The oauth2 and agentgateway phases follow the latest Keycloak release and the PostgreSQL Alpine series.
   # To pin Keycloak, set image to quay.io/keycloak/keycloak:26.5.5.
   image: quay.io/keycloak/keycloak:latest
   postgresImage: docker.io/library/postgres:alpine

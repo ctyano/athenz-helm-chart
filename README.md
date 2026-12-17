@@ -129,6 +129,30 @@ helm upgrade --install athenz-oauth2 . -n default --set phase=oauth2 --wait --ti
 
 For the full setup, also install `athenz-identityprovider` and `athenz-workloads` from the basic setup after `athenz-core`. The `oauth2` phase installs Dex, Envoy, Keycloak, and a Postgres sidecar, then registers Keycloak's external users in Athenz. The original showcase realm is bundled with Keycloak.
 
+### Athenz ID-JAG and agentgateway
+
+From the chart root, use Helm with a disposable cluster and Athenz **1.12.53 or newer** for the servers and CLI. These commands use the default self-signed CA and install a dedicated Keycloak instance. Use a private test cluster and override the Keycloak passwords on shared networks. The demo uses HTTP inside the cluster for Keycloak.
+
+```sh
+helm upgrade --install athenz-core . -n default --set phase=core --set agentgateway.enabled=true --set athenzImageTag=v1.12.54 --wait --wait-for-jobs --timeout 15m
+helm upgrade --install athenz-agentgateway . -n default --set phase=agentgateway --set athenzImageTag=v1.12.54 --wait --timeout 15m
+helm test athenz-agentgateway -n default --timeout 10m
+```
+
+Keep `agentgateway.enabled=true` on subsequent core upgrades. Core configures ZTS to trust the `mcpdemo` issuer and provisions the gateway credentials. If you supply your own PKI, also provide these Secrets in `athenz`.
+
+| Secret | Required entries |
+| --- | --- |
+| `agentgateway-tls` | `tls.crt` and `tls.key` for `agentgateway.athenz`, trusted by `athenz-cacert` |
+| `agentgateway-session` | `key` containing 32 random bytes encoded as 64 hex characters |
+| `agentgateway-mcp-user` | `password` for the two demo users, without a trailing newline |
+
+To share Keycloak, install `oauth2` first and add `--set agentgateway.installKeycloak=false` to the gateway command. Use the same `keycloak.adminUser` in both releases. Keep the same Keycloak owner on upgrades. Reserve the `mcpdemo` domain and realm for the showcase. The gateway adds the `mcpdemo` realm alongside the `athenz` realm and registers the agent, roles and ID-JAG policies in ZMS. It leaves existing demo users, roles and policies intact.
+
+The test obtains certificate-bound access tokens for the reader and writer and calls Playwright MCP through `https://agentgateway.athenz:8443/mcp`. Both users can inspect the local page. Only the writer can click the checkbox. The test also checks rejection of missing tokens, ID-JAGs presented as access tokens and mismatched client certificates.
+
+Rerun the gateway upgrade and test after ZTS changes its signing key ID or an ephemeral Keycloak Pod is replaced. Each gateway rollout fetches the public JWKS from ZTS and the install and upgrade hook restores a missing demo realm. The [upstream showcase](https://github.com/athenz-community/athenz-distribution/tree/main/kubernetes/agentgateway) describes the token exchange.
+
 ### ZMS Domain Syncer
 
 - On shared clusters, override `rustfs.accessKey` and `rustfs.secretKey` or set `rustfs.createCredentialsSecret=false` to use an existing `rustfs-credentials` Secret.
@@ -165,6 +189,7 @@ After Vault configures its PKI and AppRole, the core bootstrap Job requests the 
 | `identityprovider` | `deploy-kubernetes-athenz-identityprovider` | Register Athenz resources and create the attestation Secret before installation |
 | `workloads` | `deploy-kubernetes-athenz-workloads` | Register Athenz services, roles, and policies before installation |
 | `oauth2` | `deploy-kubernetes-athenz-oauth2` | Register external Keycloak users before installation |
+| `agentgateway` | `deploy-kubernetes-athenz-agentgateway` | Register the demo in ZMS, start the gateway with OPA and Playwright MCP, and configure Keycloak |
 | `rustfs` | `deploy-kubernetes-rustfs` | Update CoreDNS and create a bucket |
 | `syncer` | `deploy-kubernetes-athenz-zms-syncer` | Complete the initial sync Job |
 
@@ -208,7 +233,7 @@ In the `core` phase, use `zms.properties` and `zts.properties` to set Java syste
 
 `registries.internal` / `external` correspond to the Make variables `DOCKER_REGISTRY` / `DOCKER_REGISTRY_EXTERNAL`; `registries.dockerio` / `quayio` correspond to `DOCKERIO_REGISTRY` / `QUAYIO_REGISTRY`; and `athenzImageTag` corresponds to `ATHENZ_IMAGE_TAG`. Use `images.<basename>` to set a complete image reference for an individual image. You can also change `keycloak.image`, `keycloak.postgresImage`, `rustfs.bucketImage`, `pki.publicKeyImage`, and `hooks.apiImage`. Replace `keycloak.realmJSON` with `--set-file keycloak.realmJSON=path/to/realm.json`.
 
-By default, Keycloak and OPA follow their published `latest` tags. PostgreSQL follows `alpine`, and Envoy follows the latest patch in the upstream manifest’s stable minor series (for example, `v1.34-latest`). The default `imagePullPolicy: Always` resolves a tag each time Kubernetes starts a container. To pick up a new image in a running Deployment or StatefulSet, roll out new Pods. To pin a release, set a full reference such as `keycloak.image: quay.io/keycloak/keycloak:26.5.5` or `images.opa: docker.io/openpolicyagent/opa:0.66.0-static`. OPA 1.x runs the bundled identity provider policies in Rego v0 compatibility mode.
+Set `registries.agentgateway` to mirror `cr.agentgateway.dev`. The gateway uses the upstream OPA `latest-envoy-static` image. By default, Keycloak and OPA in the other phases follow their published `latest` tags. PostgreSQL follows `alpine`, and Envoy follows the latest patch in the upstream manifest’s stable minor series (for example, `v1.34-latest`). The default `imagePullPolicy: Always` resolves a tag each time Kubernetes starts a container. To pick up a new image in a running Deployment or StatefulSet, roll out new Pods. To pin a release, set a full reference such as `keycloak.image: quay.io/keycloak/keycloak:26.5.5` or `images.opa: docker.io/openpolicyagent/opa:0.66.0-static`. OPA 1.x runs the bundled identity provider policies in Rego v0 compatibility mode.
 
 The authorization proxy uses the upstream SIA image `docker.io/athenz/k8s-athenz-sia:latest`. The identity provider still needs the fork image `ghcr.io/ctyano/k8s-athenz-sia:latest` to restore its certificate from the Kubernetes Secret during init. The client also needs the fork because its role certificate request uses the legacy ZTS API. The upstream image's request fails against this showcase's ZTS. The authorizer, authorization Envoy, and authorization webhook need the fork for its authorization HTTP server. To override just one of these images, put its full original image reference in `images` as a quoted key in a values file. A full-reference key takes precedence over the basename key.
 
@@ -238,10 +263,12 @@ To use externally managed namespaces, set `namespaces.create=false` in every rel
 From the chart root, with Helm configured for the showcase cluster, uninstall the optional phases first and the selected signer last. Omit releases you did not install.
 
 ```sh
-helm uninstall athenz-syncer athenz-rustfs athenz-oauth2 athenz-workloads athenz-identityprovider -n default
+helm uninstall athenz-syncer athenz-rustfs athenz-agentgateway athenz-oauth2 athenz-workloads athenz-identityprovider -n default
 helm uninstall athenz-core -n default
 # If installed, uninstall athenz-crypki or athenz-vault last.
 ```
+
+Uninstall `athenz-agentgateway` before its dependencies. It removes its own Keycloak namespace if it created one. A shared Keycloak realm and the ZMS demo domain remain with their services. If you plan to reuse the realm, keep the matching demo user password Secret. To remove the ZTS integration and core-managed gateway credentials, upgrade core with your existing settings and `--set agentgateway.enabled=false` after removing the gateway.
 
 Core removes its managed Secrets and retains the shared `athenz` namespace. Supplied Secrets remain with their owner. The RustFS pre-delete hook removes its CoreDNS rule. A signer release removes its own namespace when it created it. On older installations the PKI release still owns its original resources.
 

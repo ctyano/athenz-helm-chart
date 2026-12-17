@@ -49,6 +49,11 @@ metadata:
 {{- $core := splitList " " (include "athenz-distribution.coreSecrets" .) }}
 {{- $serviceKeys := include "athenz-distribution.sharedSecretName" "service-keys" }}
 {{- $generated := append (concat $core (splitList " " (include "athenz-distribution.optionalSecrets" .))) $serviceKeys }}
+{{- if .Values.agentgateway.enabled }}
+{{- $gateway := list "agentgateway-tls" "agentgateway-session" "agentgateway-mcp-user" }}
+{{- $generated = concat $generated $gateway }}
+{{- $core = concat $core $gateway }}
+{{- end }}
 {{- if and $issuerSecret (has $issuerSecret (append $generated $stateName)) }}{{ fail "zts.externalSignerSecret must name a separate, externally managed issuer Secret" }}{{ end }}
 {{- $access := $core }}
 {{- $connection := "" }}
@@ -183,6 +188,7 @@ spec:
             - {name: PKI_STATE_SECRET, value: {{ $stateName | quote }}}
             - {name: SERVICE_KEYS_SECRET, value: {{ $serviceKeys | quote }}}
             - {name: SIGNER, value: {{ $signer | quote }}}
+            - {name: AGENTGATEWAY, value: {{ .Values.agentgateway.enabled | quote }}}
             - {name: MODE, value: {{ $mode | quote }}}
             - {name: CA_NAME, value: {{ .Values.pki.caCommonName | quote }}}
             - {name: VALIDITY_DAYS, value: {{ .Values.pki.validityDays | quote }}}

@@ -1,15 +1,26 @@
 {{- $phase := .Values.phase -}}
-{{- if not (has $phase (list "pki" "crypki" "vault" "core" "identityprovider" "workloads" "oauth2" "rustfs" "syncer")) -}}
+{{- if not (has $phase (list "pki" "crypki" "vault" "core" "identityprovider" "workloads" "oauth2" "agentgateway" "rustfs" "syncer")) -}}
 {{- fail (printf "unknown phase %q" $phase) -}}
 {{- end -}}
 {{- $signer := include "athenz-distribution.signer" . -}}
 {{- $keystoreSigner := has $signer (list "selfsigned" "external") -}}
 {{- $issuerSecret := and (eq $signer "external") .Values.zts.externalSignerSecret -}}
 {{- $coreState := and (eq $phase "core") (include "athenz-distribution.sharedSecretName" "core-pki") -}}
-{{- $paths := .Files.Glob (printf "files/manifests/%s/**/*.yaml" $phase) -}}
-{{- range $path, $_ := $paths }}
+{{- /* Core owns the provider so ZTS never depends on a later release. */ -}}
+{{- $provider := "files/manifests/agentgateway/agentgateway/configmap-agentgateway-zts-oauth-provider.yaml" -}}
+{{- $paths := list -}}
+{{- range $path, $_ := .Files.Glob (printf "files/manifests/%s/**/*.yaml" $phase) -}}
+  {{- if ne $path $provider }}{{ $paths = append $paths $path }}{{ end -}}
+{{- end -}}
+{{- if and (eq $phase "core") .Values.agentgateway.enabled -}}
+  {{- $paths = append $paths $provider -}}
+{{- end -}}
+{{- range $path := $paths }}
 {{- $resource := fromYaml ($.Files.Get $path) -}}
 {{- include "athenz-distribution.walk" (list $ $resource) -}}
+{{- if eq $phase "agentgateway" -}}
+  {{- include "athenz-distribution.agentgateway" (list $ $resource) -}}
+{{- end -}}
 {{- $name := $resource.metadata.name -}}
 {{- if and (eq $resource.kind "Deployment") (has $phase (list "core" "crypki" "workloads")) -}}
   {{- $pod := $resource.spec.template.spec -}}
@@ -176,6 +187,13 @@
 {{- if and (eq $phase "core") (eq $resource.kind "Deployment") (eq $name "athenz-zts-server") -}}
   {{- $pod := $resource.spec.template.spec -}}
   {{- $zts := index $pod.containers 0 -}}
+  {{- if $.Values.agentgateway.enabled -}}
+    {{- $patch := (fromYaml ($.Files.Get "files/agentgateway/zts-patch.yaml")).spec.template.spec -}}
+    {{- $container := first $patch.containers -}}
+    {{- $_ := set $zts "env" (concat $zts.env $container.env) -}}
+    {{- $_ := set $zts "volumeMounts" (concat $zts.volumeMounts $container.volumeMounts) -}}
+    {{- $_ := set $pod "volumes" (concat $pod.volumes $patch.volumes) -}}
+  {{- end -}}
   {{- $_ := set $pod "volumes" (append $pod.volumes (dict "name" "ca-response" "emptyDir" dict)) -}}
   {{- $_ := set $pod "initContainers" (append $pod.initContainers (dict
     "name" "ca-response"
@@ -275,6 +293,9 @@
   {{- end -}}
   {{- $settings := printf "%s|%s|%s|%s|%s" $signer $.Values.zts.changeLogStore $.Values.rustfs.bucket $.Values.rustfs.region $.Values.rustfs.endpoint -}}
   {{- $annotations := $resource.spec.template.metadata.annotations | default dict -}}
+  {{- if $.Values.agentgateway.enabled -}}
+    {{- $_ := set $annotations "checksum/agentgateway-provider" (sha256sum ($.Files.Get $provider)) -}}
+  {{- end -}}
   {{- $_ := set $annotations "checksum/showcase-zts-settings" (sha256sum $settings) -}}
   {{- $_ := set $resource.spec.template.metadata "annotations" $annotations -}}
 {{- end -}}

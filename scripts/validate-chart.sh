@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-for phase in pki crypki vault core identityprovider workloads oauth2 rustfs syncer; do
+for phase in pki crypki vault core identityprovider workloads oauth2 agentgateway rustfs syncer; do
   helm lint . --strict --set "phase=$phase"
   helm template "athenz-$phase" . --set "phase=$phase" |
     yq -o=json -I=0 '.' | jq -se '
@@ -12,6 +12,52 @@ done
 helm lint . --strict --set phase=core --set zts.certSigner=crypki
 helm lint . --strict --set phase=core --set zts.certSigner=vault
 helm lint . --strict --set phase=core --set zts.changeLogStore=s3
+
+# Core owns the OAuth provider and credentials. Gateway is an optional consumer.
+helm lint . --strict --set phase=core --set agentgateway.enabled=true
+for enabled in false true; do
+  helm template athenz-core . --set phase=core --set "agentgateway.enabled=$enabled" |
+    yq -o=json -I=0 '.' | jq -se --argjson enabled "$enabled" '
+      first(.[] | select(.kind == "Deployment" and .metadata.name == "athenz-zts-server") | .spec.template.spec) as $pod |
+      ([.[] | select(.kind == "Secret" and (.metadata.name | startswith("agentgateway-"))) | .metadata.name] | sort) ==
+        (if $enabled then ["agentgateway-mcp-user","agentgateway-session","agentgateway-tls"] else [] end) and
+      (any(.[]; .kind == "ConfigMap" and .metadata.name == "agentgateway-zts-oauth-provider" and
+        (.data["oauth-provider.json"] | fromjson | .[0].issuerUri | endswith("/mcpdemo"))) == $enabled) and
+      (any($pod.volumes[]; .configMap.name == "agentgateway-zts-oauth-provider") == $enabled) and
+      (any($pod.containers[0].env[]; .name == "ATHENZ__AUTH__TOKEN_EXCHANGE__EMAIL__DOMAIN" and .value == "mcpdemo") == $enabled) and
+      (any($pod.containers[0].env[]; .name == "ATHENZ__ZTS__OAUTH_PROVIDER_CONFIG_FILE" and (.value | endswith("/oauth-provider.json"))) == $enabled)'
+done
+
+for standalone in true false; do
+  helm template athenz-agentgateway . --set phase=agentgateway --set "agentgateway.installKeycloak=$standalone" |
+    yq -o=json -I=0 '.' | jq -se --argjson standalone "$standalone" '
+      first(.[] | select(.kind == "Deployment" and .metadata.name == "agentgateway") | .spec.template) as $gateway |
+      any(.[]; .kind == "Service" and .metadata.name == "agentgateway" and .spec.selector == $gateway.metadata.labels) and
+      (any(.[]; .kind == "Namespace" and .metadata.name == "keycloak") == $standalone) and
+      (any(.[]; .kind == "StatefulSet" and .metadata.name == "keycloakx") == $standalone) and
+      all(.[]; .metadata.name != "agentgateway-zts-oauth-provider") and
+      any(.[]; .kind == "ConfigMap" and .metadata.name == "agentgateway-realm" and
+        (.data["mcpdemo-realm.json"] | fromjson | .realm == "mcpdemo" and all(.users[]; .credentials == null))) and
+      ([.[] | select(.kind == "Job") | .metadata.annotations["helm.sh/hook"]] | sort) ==
+        ["post-install,post-upgrade","pre-install,pre-upgrade","test"] and
+      ($gateway.spec.automountServiceAccountToken == false) and
+      any($gateway.spec.initContainers[]; .name == "zts-jwks") and
+      any($gateway.spec.containers[]; .name == "gateway" and .env[].valueFrom.secretKeyRef.name == "agentgateway-session") and
+      ([$gateway.spec.volumes[].secret.secretName | strings] | sort) == ["agentgateway-tls","athenz-cacert"]'
+done
+
+helm template athenz-core . --set phase=core,agentgateway.enabled=true,pki.existing=true |
+  yq -o=json -I=0 '.' | jq -se '
+    [.[] | select(.kind == "Secret") | .metadata.name] == ["athenz-core-pki"] and
+    all(.[] | select(.kind == "Role") | .rules[] | select(.verbs | index("patch"));
+      all(.resourceNames[]?; startswith("agentgateway-") | not))'
+
+helm template athenz-agentgateway . --set phase=agentgateway --set registries.agentgateway=mirror.example/gateway \
+    --set registries.dockerio=mirror.example/docker --set images.playwright=mirror.example/playwright:pinned |
+  yq -o=json -I=0 'select(.kind == "Deployment" and .metadata.name == "agentgateway")' |
+  jq -e '.spec.template.spec.containers | any(.[]; .image == "mirror.example/gateway/agentgateway:latest") and
+    any(.[]; .image == "mirror.example/docker/openpolicyagent/opa:latest-envoy-static") and
+    any(.[]; .image == "mirror.example/playwright:pinned")'
 
 for phase in core crypki workloads; do
   helm template check . --set "phase=$phase" --show-only templates/resources.yaml |

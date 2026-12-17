@@ -70,6 +70,7 @@ identity() {
         zms|zts) cn=sys.auth.$1; sans="$sans,DNS:athenz-$1-server,DNS:athenz-$1-server.athenz" ;;
         ui) cn=sys.auth.webui; sans="$sans,DNS:athenz-ui,DNS:athenz-ui.athenz" ;;
         athenz_admin) cn=user.athenz_admin ;;
+        agentgateway) cn=agentgateway.athenz; sans=DNS:agentgateway.athenz; eku=serverAuth ;;
         idp) sans="$sans,DNS:oauth2,DNS:oauth2.athenz" ;;
         zms-syncer) cn=sys.auth.zms-syncer; eku=clientAuth ;;
     esac
@@ -179,6 +180,39 @@ issue_leaf() {
     esac
 }
 
+# Optional material can be added after the core PKI checkpoint is complete.
+# Only the PKI Job needs the issuer. The gateway receives the leaf and CA bundle.
+gateway_credentials() {
+    [ "$AGENTGATEWAY" = true ] || return 0
+    local name field
+    for name in agentgateway-session agentgateway-mcp-user; do
+        field=key
+        if [ "$name" = agentgateway-mcp-user ]; then field=password; fi
+        kube -f "$api/api/v1/namespaces/athenz/secrets/$name" > secret.json
+        if ! jq -e --arg k "$field" '.data[$k] | length > 0' secret.json >/dev/null; then
+            [ "$MODE" = managed ] || die "Missing $name entry $field"
+            openssl rand -hex 32 > random
+            tr -d '\n' < random > value
+            write_secret patch athenz "$name" Opaque --rawfile "$field" value
+        fi
+    done
+    kube -f "$api/api/v1/namespaces/athenz/secrets/agentgateway-tls" > secret.json
+    if jq -e '(.data | length) > 0' secret.json >/dev/null; then
+        read_files athenz agentgateway-tls tls.crt tls.key
+        openssl x509 -in tls.crt -pubkey -noout > cert.pub
+        openssl pkey -in tls.key -pubout > key.pub
+        cmp -s key.pub cert.pub || die "Certificate and private key differ for agentgateway"
+        if openssl verify -CAfile ca.cert.pem -purpose sslserver -verify_hostname agentgateway.athenz tls.crt >/dev/null; then
+            return 0
+        fi
+    fi
+    [ "$MODE" = managed ] || die "Supply a valid agentgateway-tls Secret"
+    openssl genrsa -out agentgateway.private.pem 2048
+    issue_leaf agentgateway
+    openssl verify -CAfile ca.cert.pem -purpose sslserver -verify_hostname agentgateway.athenz agentgateway.cert.pem >/dev/null
+    write_secret patch athenz agentgateway-tls Opaque --rawfile tls.crt agentgateway.cert.pem --rawfile tls.key agentgateway.private.pem
+}
+
 kube -f "$state_url" > state.json
 connect_signer
 ready=$(jq -r '.data.ready // empty' state.json)
@@ -195,6 +229,7 @@ if [ "$MODE" = provided ] || [ -n "$ready" ]; then
             read_files athenz "$CONNECTION_SECRET" "$@"
             for key do cmp -s "$key" "$key.expected" || die "Migrate changed $SIGNER client credentials"; done
         fi
+        gateway_credentials
         exit 0
     fi
 else
@@ -244,6 +279,7 @@ else
         vault) sync_files "$CONNECTION_SECRET" role_id secret_id ;;
     esac
 fi
+gateway_credentials
 # A single patch releases the Pod volume gate and removes staged private keys.
 jq -n --arg version "$(jq -r .metadata.resourceVersion state.json)" \
     '[{op:"test",path:"/metadata/resourceVersion",value:$version},{op:"add",path:"/data",value:{ready:("true"|@base64)}}]' > patch.json

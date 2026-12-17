@@ -15,12 +15,14 @@
   {{- end -}}
 {{- else if hasPrefix "docker.io/" $original -}}
 {{- $image := trimPrefix "docker.io/" $original -}}
-{{- if hasPrefix "openpolicyagent/opa:" $image -}}
+{{- if and (hasPrefix "openpolicyagent/opa:" $image) (ne $root.Values.phase "agentgateway") -}}
   {{- $image = "openpolicyagent/opa:latest" -}}
 {{- else if hasPrefix "envoyproxy/envoy:v" $image -}}
   {{- $image = regexReplaceAll "^(envoyproxy/envoy:v[0-9]+\\.[0-9]+)\\.[0-9]+$" $image "${1}-latest" -}}
 {{- end -}}
 {{- printf "%s/%s" (trimSuffix "/" $root.Values.registries.dockerio) $image -}}
+{{- else if hasPrefix "cr.agentgateway.dev/" $original -}}
+{{- printf "%s/%s" (trimSuffix "/" $root.Values.registries.agentgateway) (trimPrefix "cr.agentgateway.dev/" $original) -}}
 {{- else if hasPrefix "quay.io/" $original -}}
 {{- printf "%s/%s" (trimSuffix "/" $root.Values.registries.quayio) (trimPrefix "quay.io/" $original) -}}
 {{- else -}}
