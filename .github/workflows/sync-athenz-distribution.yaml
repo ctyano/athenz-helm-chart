@@ -56,7 +56,7 @@ jobs:
             core:athenz-db core:athenz-cli core:athenz-zms-server core:athenz-zts-server core:athenz-ui \
             identityprovider:athenz-identityprovider workloads:athenz-authorizer workloads:athenz-authzenvoy \
             workloads:athenz-authzwebhook workloads:athenz-authzproxy workloads:athenz-client \
-            oauth2:athenz-oauth2 rustfs:rustfs syncer:athenz-zms-syncer; do
+            oauth2:athenz-oauth2 agentgateway:agentgateway rustfs:rustfs syncer:athenz-zms-syncer; do
             phase=${component%%:*}
             name=${component#*:}
             kustomization="$source_dir/$name/kustomize"
