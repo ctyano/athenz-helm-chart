@@ -9,7 +9,7 @@
 
 Other required dependencies will be automatically installed.
 
-For Helm installation instructions, see the [Athenz showcase chart](../README.md#installation). Run the Make commands in this guide from the root of [athenz-distribution](https://github.com/athenz-community/athenz-distribution).
+For Helm installation instructions, see the [Athenz Distribution Helm chart](../README.md#installation). Run the Make commands in this guide from the root of [athenz-distribution](https://github.com/athenz-community/athenz-distribution).
 
 ## Full setup on a KinD cluster ⎈
 

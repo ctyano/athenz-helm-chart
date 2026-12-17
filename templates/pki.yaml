@@ -10,10 +10,10 @@ kind: Namespace
 metadata:
   name: crypki
 {{- end }}
-{{- $signer := include "athenz-showcase.signer" . | replace "selfsigned" "keystore" }}
+{{- $signer := include "athenz-distribution.signer" . | replace "selfsigned" "keystore" }}
 {{- if eq $signer "external" }}{{ fail "install phase=core with your existing CA to use zts.certSigner=external" }}{{ end }}
 {{- if not .Values.pki.existing }}
-{{- $stateName := include "athenz-showcase.sharedSecretName" "pki" -}}
+{{- $stateName := include "athenz-distribution.sharedSecretName" "pki" -}}
 {{- $stored := lookup "v1" "Secret" "athenz" $stateName -}}
 {{- $material := dict -}}
 {{- if and $stored $stored.data -}}
@@ -186,7 +186,7 @@ stringData:
 apiVersion: v1
 kind: Secret
 metadata:
-  name: {{ include "athenz-showcase.sharedSecretName" "service-keys" }}
+  name: {{ include "athenz-distribution.sharedSecretName" "service-keys" }}
   namespace: athenz
 type: Opaque
 stringData:
@@ -195,7 +195,7 @@ stringData:
   {{ . }}.public.pem: ""
 {{- end }}
 {{- if and (eq $signer "crypki") (not .Values.crypki.tls.existing) }}
-{{- $tls := include "athenz-showcase.crypkiTLS" . | fromYaml }}
+{{- $tls := include "athenz-distribution.crypkiTLS" . | fromYaml }}
 ---
 apiVersion: v1
 kind: Secret

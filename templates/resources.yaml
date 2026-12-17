@@ -2,14 +2,14 @@
 {{- if not (has $phase (list "pki" "crypki" "vault" "core" "identityprovider" "workloads" "oauth2" "rustfs" "syncer")) -}}
 {{- fail (printf "unknown phase %q" $phase) -}}
 {{- end -}}
-{{- $signer := include "athenz-showcase.signer" . -}}
+{{- $signer := include "athenz-distribution.signer" . -}}
 {{- $keystoreSigner := has $signer (list "selfsigned" "external") -}}
 {{- $issuerSecret := and (eq $signer "external") .Values.zts.externalSignerSecret -}}
-{{- $coreState := and (eq $phase "core") (include "athenz-showcase.sharedSecretName" "core-pki") -}}
+{{- $coreState := and (eq $phase "core") (include "athenz-distribution.sharedSecretName" "core-pki") -}}
 {{- $paths := .Files.Glob (printf "files/manifests/%s/**/*.yaml" $phase) -}}
 {{- range $path, $_ := $paths }}
 {{- $resource := fromYaml ($.Files.Get $path) -}}
-{{- include "athenz-showcase.walk" (list $ $resource) -}}
+{{- include "athenz-distribution.walk" (list $ $resource) -}}
 {{- $name := $resource.metadata.name -}}
 {{- if and (eq $resource.kind "Deployment") (has $phase (list "core" "crypki" "workloads")) -}}
   {{- $pod := $resource.spec.template.spec -}}

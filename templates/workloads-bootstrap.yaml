@@ -13,7 +13,7 @@ spec:
   template:
     spec:
       restartPolicy: Never
-      serviceAccountName: {{ include "athenz-showcase.bootstrapAccount" . }}
+      serviceAccountName: {{ include "athenz-distribution.bootstrapAccount" . }}
       volumes:
         - name: admin
           secret:
@@ -23,10 +23,10 @@ spec:
             secretName: athenz-cacert
         - name: service-keys
           secret:
-            secretName: {{ include "athenz-showcase.sharedSecretName" "service-keys" }}
+            secretName: {{ include "athenz-distribution.sharedSecretName" "service-keys" }}
       containers:
         - name: register
-          image: {{ include "athenz-showcase.cliImage" . | quote }}
+          image: {{ include "athenz-distribution.cliImage" . | quote }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
           command: ["/bin/sh", "-ec"]
           env:

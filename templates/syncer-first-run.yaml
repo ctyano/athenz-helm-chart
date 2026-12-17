@@ -1,6 +1,6 @@
 {{- if eq .Values.phase "syncer" }}
 {{- $cronjob := fromYaml (.Files.Get "files/manifests/syncer/athenz-zms-syncer/cronjob-athenz-zms-syncer.yaml") -}}
-{{- include "athenz-showcase.walk" (list . $cronjob) -}}
+{{- include "athenz-distribution.walk" (list . $cronjob) -}}
 {{- $pod := $cronjob.spec.jobTemplate.spec.template.spec -}}
 {{- $container := index $pod.containers 0 -}}
 {{- range $container.env -}}
@@ -22,7 +22,7 @@ spec:
   template:
     metadata:
       labels:
-{{ include "athenz-showcase.hookLabels" . | indent 8 }}
+{{ include "athenz-distribution.hookLabels" . | indent 8 }}
     spec:
 {{ toYaml $pod | indent 6 }}
 {{- end }}

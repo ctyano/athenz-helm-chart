@@ -13,10 +13,10 @@ spec:
   template:
     spec:
       restartPolicy: Never
-      serviceAccountName: {{ include "athenz-showcase.bootstrapAccount" . }}
+      serviceAccountName: {{ include "athenz-distribution.bootstrapAccount" . }}
       containers:
         - name: remove-generated-secrets
-          image: {{ include "athenz-showcase.image" (list . .Values.hooks.apiImage) | quote }}
+          image: {{ include "athenz-distribution.image" (list . .Values.hooks.apiImage) | quote }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
           command: ["/bin/sh", "-ec"]
           args:

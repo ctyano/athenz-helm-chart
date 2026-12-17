@@ -1,4 +1,4 @@
-# Athenz Kubernetes showcase Helm chart
+# Athenz Distribution Helm chart
 
 This chart installs the Kubernetes setups described in [`SHOWCASES_KUBERNETES.md`](https://github.com/athenz-community/athenz-distribution/blob/main/docs/SHOWCASES_KUBERNETES.md) and [`SHOWCASES_USERAUTH_KUBERNETES.md`](https://github.com/athenz-community/athenz-distribution/blob/main/docs/SHOWCASES_USERAUTH_KUBERNETES.md) with Helm. It bundles the Kustomize resources and configuration in the chart, and uses Helm hook Jobs to create certificates, register Athenz resources, and create the RustFS bucket. No long-running operator is required.
 
@@ -8,7 +8,7 @@ Install Helm releases in the `default` namespace so their release records remain
 
 Run the following commands from the repository root. Add the same `-f my-values.yaml` to every command to share registry and storage settings across phases.
 
-The examples use `athenz-<phase>` release names for new installations. For an existing installation, use the original release name for every upgrade and uninstall. For example, upgrade a release installed as `showcase-core` with `helm upgrade showcase-core . -n default --reuse-values --wait --wait-for-jobs --timeout 15m`. Find the installed names with `helm list -n default`.
+The chart name is `athenz-distribution`. Each phase has its own Helm release. The examples use `athenz-<phase>` for new installations, such as `athenz-core`. For an existing installation, run `helm list -n default` and use the installed release name when upgrading or uninstalling that phase.
 
 ### Basic setup
 

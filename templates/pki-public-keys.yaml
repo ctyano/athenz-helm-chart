@@ -1,9 +1,9 @@
 {{- if eq .Values.phase "pki" }}
-{{- $account := include "athenz-showcase.bootstrapAccount" . }}
+{{- $account := include "athenz-distribution.bootstrapAccount" . }}
 {{- $old := eq $account "showcase-pki" }}
 {{- $publicRole := printf "%s-%s" .Release.Name (ternary "showcase-pki" "public-keys" $old) }}
 {{- $bootstrapRole := printf "%s-%s" .Release.Name (ternary "showcase-bootstrap" "bootstrap" $old) }}
-{{- $serviceKeys := include "athenz-showcase.sharedSecretName" "service-keys" }}
+{{- $serviceKeys := include "athenz-distribution.sharedSecretName" "service-keys" }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -83,12 +83,12 @@ spec:
       volumes:
         - name: pki
           secret:
-            secretName: {{ include "athenz-showcase.sharedSecretName" "pki" }}
+            secretName: {{ include "athenz-distribution.sharedSecretName" "pki" }}
         - name: public
           emptyDir: {}
       initContainers:
         - name: derive-public-keys
-          image: {{ include "athenz-showcase.image" (list . .Values.pki.publicKeyImage) | quote }}
+          image: {{ include "athenz-distribution.image" (list . .Values.pki.publicKeyImage) | quote }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
           command: ["/bin/sh", "-ec"]
           args:
@@ -96,7 +96,7 @@ spec:
               for name in zts ui zms-syncer identityprovider authorizer authzenvoy authzwebhook authzproxy client; do
                 openssl pkey -in "/pki/${name}.private.pem" -pubout -out "/public/${name}.public.pem"
               done
-              {{- if eq (include "athenz-showcase.signer" .) "selfsigned" }}
+              {{- if eq (include "athenz-distribution.signer" .) "selfsigned" }}
               # ZTS derives its issuer key identifier from PKCS#1 bytes, while
               # Helm's genCA uses a different identifier. Trust both CA
               # certificates so the initial and ZTS-issued leaves validate.
@@ -119,7 +119,7 @@ spec:
         - name: patch-secrets
           env:
             - {name: SERVICE_KEYS_SECRET, value: {{ $serviceKeys | quote }}}
-          image: {{ include "athenz-showcase.image" (list . .Values.pki.apiImage) | quote }}
+          image: {{ include "athenz-distribution.image" (list . .Values.pki.apiImage) | quote }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
           command: ["/bin/sh", "-ec"]
           args:

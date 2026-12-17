@@ -23,7 +23,7 @@ This repository distributes the standalone `athenz-distribution` Helm chart for 
 
 - Check `git status --short` before editing and preserve existing changes in both checkouts. Use `rg` for local discovery. Trace changes from the phase and values through the template and into the rendered resources.
 - Keep phase orchestration, Helm hooks, and overrides in `templates/` and `values.yaml`. Check install, upgrade, and uninstall behavior when changing hooks or namespace ownership. The documented setup uses one release per phase in the `default` namespace.
-- Name new Kubernetes resources for their component or purpose. Use `athenz-<phase>` in Helm release examples and preserve existing credential Secret names on upgrade.
+- Name new Kubernetes resources for their component or purpose. Prefix Helm named templates with the chart name (`athenz-distribution.`) and use `athenz-<phase>` in release examples. Preserve existing credential Secret names on upgrade.
 - Keep alternate certificate signers and the ZMS Domain Syncer opt-in. Switch the core release to `zts.changeLogStore=s3` after the initial sync succeeds.
 - Preserve the `images` precedence of full original reference, basename, then registry and tag defaults. Confirm image compatibility with the selected `athenzImageTag` when a change depends on an Athenz version. Overrides under `overrides.<phase>.<Kind>.<name>` merge maps and replace lists.
 

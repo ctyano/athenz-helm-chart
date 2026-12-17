@@ -1,8 +1,8 @@
 {{- if eq .Values.phase "core" }}
-{{- $signer := include "athenz-showcase.signer" . }}
+{{- $signer := include "athenz-distribution.signer" . }}
 {{- $issuerSecret := and (eq $signer "external") .Values.zts.externalSignerSecret }}
-{{- $legacy := include "athenz-showcase.legacyPki" . }}
-{{- $stateName := include "athenz-showcase.sharedSecretName" "core-pki" }}
+{{- $legacy := include "athenz-distribution.legacyPki" . }}
+{{- $stateName := include "athenz-distribution.sharedSecretName" "core-pki" }}
 {{- $state := lookup "v1" "Secret" "athenz" $stateName }}
 {{- $mode := "managed" }}
 {{- if $state }}
@@ -28,7 +28,7 @@
 {{- end }}
 {{- end }}
 {{- if $legacy }}
-{{- $old := lookup "v1" "Secret" "athenz" (include "athenz-showcase.sharedSecretName" "pki") }}
+{{- $old := lookup "v1" "Secret" "athenz" (include "athenz-distribution.sharedSecretName" "pki") }}
 {{- if $old }}
 {{- $oldSigner := index ($old.metadata.annotations | default dict) "showcase.athenz.io/cert-signer" }}
 {{- if and $oldSigner (ne ($oldSigner | replace "keystore" "selfsigned") $signer) }}{{ fail "core must use the signer of the existing PKI release" }}{{ end }}
@@ -46,9 +46,9 @@ metadata:
 ---
 {{- end }}
 {{- end }}
-{{- $core := splitList " " (include "athenz-showcase.coreSecrets" .) }}
-{{- $serviceKeys := include "athenz-showcase.sharedSecretName" "service-keys" }}
-{{- $generated := append (concat $core (splitList " " (include "athenz-showcase.optionalSecrets" .))) $serviceKeys }}
+{{- $core := splitList " " (include "athenz-distribution.coreSecrets" .) }}
+{{- $serviceKeys := include "athenz-distribution.sharedSecretName" "service-keys" }}
+{{- $generated := append (concat $core (splitList " " (include "athenz-distribution.optionalSecrets" .))) $serviceKeys }}
 {{- if and $issuerSecret (has $issuerSecret (append $generated $stateName)) }}{{ fail "zts.externalSignerSecret must name a separate, externally managed issuer Secret" }}{{ end }}
 {{- $access := $core }}
 {{- $connection := "" }}
@@ -79,7 +79,7 @@ metadata:
 type: Opaque
 ---
 {{- $readsBackend := and (eq $mode "managed") (not (and (eq $signer "crypki") .Values.crypki.tls.existing)) }}
-{{- $coreAccount := include "athenz-showcase.corePkiAccount" (ternary $signer "" $readsBackend) }}
+{{- $coreAccount := include "athenz-distribution.corePkiAccount" (ternary $signer "" $readsBackend) }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -114,7 +114,7 @@ roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $coreAccount
 subjects:
   - {kind: ServiceAccount, name: {{ $coreAccount }}, namespace: athenz}
 ---
-{{- $bootstrapAccount := include "athenz-showcase.bootstrapAccount" . }}
+{{- $bootstrapAccount := include "athenz-distribution.bootstrapAccount" . }}
 {{- $account := lookup "v1" "ServiceAccount" "athenz" $bootstrapAccount }}
 {{- if or (not $account) (hasKey ($account.metadata.annotations | default dict) "showcase.athenz.io/core-bootstrap") }}
 apiVersion: v1
@@ -177,7 +177,7 @@ spec:
           volumeMounts:
             - {name: external-ca, mountPath: /external-ca, readOnly: true}
           {{- end }}
-          image: {{ include "athenz-showcase.image" (list . .Values.pki.apiImage) | quote }}
+          image: {{ include "athenz-distribution.image" (list . .Values.pki.apiImage) | quote }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
           env:
             - {name: PKI_STATE_SECRET, value: {{ $stateName | quote }}}

@@ -1,6 +1,6 @@
 apiVersion: v2
 name: athenz-distribution
-description: Helm deployment stages for the Kubernetes Athenz showcases
+description: Deploy Athenz and its integrations on Kubernetes in phases.
 type: application
 version: 0.1.0
 appVersion: "1"

@@ -13,7 +13,7 @@ spec:
   template:
     spec:
       restartPolicy: Never
-      serviceAccountName: {{ include "athenz-showcase.bootstrapAccount" . }}
+      serviceAccountName: {{ include "athenz-distribution.bootstrapAccount" . }}
       securityContext:
         fsGroup: 1001
       volumes:
@@ -25,12 +25,12 @@ spec:
             secretName: athenz-cacert
         - name: service-keys
           secret:
-            secretName: {{ include "athenz-showcase.sharedSecretName" "service-keys" }}
+            secretName: {{ include "athenz-distribution.sharedSecretName" "service-keys" }}
         - name: generated
           emptyDir: {}
       initContainers:
         - name: register-and-issue
-          image: {{ include "athenz-showcase.cliImage" . | quote }}
+          image: {{ include "athenz-distribution.cliImage" . | quote }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
           command: ["/bin/sh", "-ec"]
           env:
@@ -102,7 +102,7 @@ spec:
               mountPath: /generated
       containers:
         - name: create-secrets
-          image: {{ include "athenz-showcase.image" (list . .Values.hooks.apiImage) | quote }}
+          image: {{ include "athenz-distribution.image" (list . .Values.hooks.apiImage) | quote }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
           command: ["/bin/sh", "-ec"]
           args:

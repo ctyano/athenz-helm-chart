@@ -1,5 +1,5 @@
-{{- if and (eq .Values.phase "vault") (include "athenz-showcase.legacyPki" .) }}
-{{- $stateName := include "athenz-showcase.sharedSecretName" "pki" }}
+{{- if and (eq .Values.phase "vault") (include "athenz-distribution.legacyPki" .) }}
+{{- $stateName := include "athenz-distribution.sharedSecretName" "pki" }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -14,7 +14,7 @@ spec:
   template:
     spec:
       restartPolicy: Never
-      serviceAccountName: {{ include "athenz-showcase.bootstrapAccount" . }}
+      serviceAccountName: {{ include "athenz-distribution.bootstrapAccount" . }}
       volumes:
         - name: pki
           secret:
@@ -28,7 +28,7 @@ spec:
           emptyDir: {}
       initContainers:
         - name: create-csrs
-          image: {{ include "athenz-showcase.image" (list . .Values.pki.publicKeyImage) | quote }}
+          image: {{ include "athenz-distribution.image" (list . .Values.pki.publicKeyImage) | quote }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
           command: ["/bin/sh", "-ec"]
           args:
@@ -59,7 +59,7 @@ spec:
             - name: csr
               mountPath: /csr
         - name: wait-for-vault
-          image: {{ include "athenz-showcase.image" (list . .Values.hooks.apiImage) | quote }}
+          image: {{ include "athenz-distribution.image" (list . .Values.hooks.apiImage) | quote }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
           command: ["/bin/sh", "-ec"]
           env:
@@ -70,13 +70,13 @@ spec:
 {{ .Files.Get "files/hooks/wait-vault.sh" | indent 14 }}
       containers:
         - name: sign-and-store
-          image: {{ include "athenz-showcase.image" (list . .Values.hooks.apiImage) | quote }}
+          image: {{ include "athenz-distribution.image" (list . .Values.hooks.apiImage) | quote }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
           command: ["/bin/sh", "-ec"]
           env:
             - {name: PKI_STATE_SECRET, value: {{ $stateName | quote }}}
             - name: EXISTING_ISSUERS
-              value: {{ include "athenz-showcase.legacyIssuers" . | quote }}
+              value: {{ include "athenz-distribution.legacyIssuers" . | quote }}
             - name: VAULT_TOKEN
               value: {{ .Values.vault.rootToken | quote }}
             - name: VAULT_APPROLE_SECRET_NAME

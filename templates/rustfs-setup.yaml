@@ -80,7 +80,7 @@ spec:
             name: {{ .Release.Name }}-coredns-script
       initContainers:
         - name: patch-coredns
-          image: {{ include "athenz-showcase.image" (list . .Values.rustfs.apiImage) | quote }}
+          image: {{ include "athenz-distribution.image" (list . .Values.rustfs.apiImage) | quote }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
           command: ["/bin/sh", "/script/coredns.sh", "add"]
           env:
@@ -101,7 +101,7 @@ spec:
       {{- end }}
       containers:
         - name: create-bucket
-          image: {{ include "athenz-showcase.image" (list . .Values.rustfs.bucketImage) | quote }}
+          image: {{ include "athenz-distribution.image" (list . .Values.rustfs.bucketImage) | quote }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
           command: ["/bin/sh", "-ec"]
           env:
@@ -158,7 +158,7 @@ spec:
             name: {{ .Release.Name }}-coredns-script
       containers:
         - name: remove-coredns-rewrite
-          image: {{ include "athenz-showcase.image" (list . .Values.rustfs.apiImage) | quote }}
+          image: {{ include "athenz-distribution.image" (list . .Values.rustfs.apiImage) | quote }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
           command: ["/bin/sh", "/script/coredns.sh", "remove"]
           env:
