@@ -3,6 +3,8 @@
 {{- fail (printf "unknown phase %q" $phase) -}}
 {{- end -}}
 {{- $signer := include "athenz-showcase.signer" . -}}
+{{- $keystoreSigner := has $signer (list "selfsigned" "external") -}}
+{{- $issuerSecret := and (eq $signer "external") .Values.zts.externalSignerSecret -}}
 {{- $paths := .Files.Glob (printf "files/manifests/%s/**/*.yaml" $phase) -}}
 {{- range $path, $_ := $paths }}
 {{- $resource := fromYaml ($.Files.Get $path) -}}
@@ -189,11 +191,17 @@
     {{- if eq .name "athenz-zts-keys" -}}
       {{- $items := list -}}
       {{- range .secret.items -}}
-        {{- if and (ne .key "crypki.private.pem") (or (ne .key "ca.private.pem") (eq $signer "selfsigned")) -}}
+        {{- if and (ne .key "crypki.private.pem") (or (ne .key "ca.private.pem") (and $keystoreSigner (not $issuerSecret))) -}}
           {{- $items = append $items . -}}
         {{- end -}}
       {{- end -}}
       {{- $_ := set .secret "items" $items -}}
+      {{- if $issuerSecret -}}
+        {{- $serviceKeys := dict "name" .secret.secretName "items" $items -}}
+        {{- $caKey := dict "name" $issuerSecret "items" (list (dict "key" "tls.key" "path" "ca.private.pem")) -}}
+        {{- $_ := set . "projected" (dict "defaultMode" .secret.defaultMode "sources" (list (dict "secret" $serviceKeys) (dict "secret" $caKey))) -}}
+        {{- $_ := unset . "secret" -}}
+      {{- end -}}
     {{- end -}}
     {{- if eq .name "athenz-zts-certs" -}}
       {{- $items := list -}}
@@ -218,7 +226,7 @@
       {{- $_ := set . "value" "" -}}
     {{- else if has .name (list "ZTS_SIGNER_TRUSTSTORE_PEM_PATH" "ZTS_SIGNER_KEYSTORE_CERT_PEM_PATH") -}}
       {{- $_ := set . "value" "/etc/ssl/certs/ca-certificates.crt" -}}
-      {{- if and (eq $signer "selfsigned") (eq .name "ZTS_SIGNER_KEYSTORE_CERT_PEM_PATH") -}}
+      {{- if and $keystoreSigner (eq .name "ZTS_SIGNER_KEYSTORE_CERT_PEM_PATH") -}}
         {{- $_ := set . "value" "/var/run/athenz/truststore/ca.cert.pem" -}}
       {{- end -}}
     {{- end -}}
@@ -237,14 +245,20 @@
       {{- end -}}
     {{- end -}}
   {{- end -}}
-  {{- if eq $signer "selfsigned" -}}
-    {{- $zts := index $resource.spec.template.spec.containers 0 -}}
+  {{- if $keystoreSigner -}}
+    {{- $trustScript := $.Files.Get "files/hooks/zts-truststore.sh" -}}
+    {{- if and (eq $signer "external") (not (hasKey $.Values.zts.properties "athenz.crypto.authority_key_identifier")) -}}
+      {{- $trustScript = printf "%s\n%s\nwrite_external_signer_options /truststore/ca.cert.pem /truststore/external-signer.args" $trustScript ($.Files.Get "files/hooks/external-signer-options.sh") -}}
+      {{- range $zts.env -}}
+        {{- if eq .name "JAVA_OPTS" -}}{{- $_ := set . "value" (printf "%s @/var/run/athenz/truststore/external-signer.args" .value) -}}{{- end -}}
+      {{- end -}}
+    {{- end -}}
     {{- $truststore := dict
       "name" "showcase-zts-truststore"
       "image" $zts.image
       "imagePullPolicy" $zts.imagePullPolicy
       "command" (list "/bin/sh" "-ec")
-      "args" (list ($.Files.Get "files/hooks/zts-truststore.sh"))
+      "args" (list $trustScript)
       "volumeMounts" (list (dict "name" "athenz-cacert" "mountPath" "/ca" "readOnly" true) (dict "name" "athenz-zts-keys" "mountPath" "/signer/ca.private.pem" "subPath" "ca.private.pem" "readOnly" true) (dict "name" "athenz-trust-store" "mountPath" "/truststore"))
     -}}
     {{- $_ := set $resource.spec.template.spec "initContainers" (prepend $resource.spec.template.spec.initContainers $truststore) -}}

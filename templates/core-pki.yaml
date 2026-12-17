@@ -1,5 +1,6 @@
 {{- if eq .Values.phase "core" }}
 {{- $signer := include "athenz-showcase.signer" . }}
+{{- $issuerSecret := and (eq $signer "external") .Values.zts.externalSignerSecret }}
 {{- $legacy := include "athenz-showcase.legacyPki" . }}
 {{- $state := lookup "v1" "Secret" "athenz" "showcase-core-pki" }}
 {{- $mode := "managed" }}
@@ -15,9 +16,15 @@
     {{- $mode = "provided" }}
   {{- end }}
 {{- end }}
-{{- if or .Values.pki.existing $legacy }}{{ $mode = "provided" }}{{ end }}
-{{- if and $state (or (ne (index $state.metadata.annotations "showcase.athenz.io/cert-signer") $signer) (ne (index $state.metadata.annotations "showcase.athenz.io/pki-mode") $mode)) }}
+{{- if or .Values.pki.existing $legacy (and (eq $signer "external") (not $issuerSecret)) }}{{ $mode = "provided" }}{{ end }}
+{{- if $state }}
+{{- $previous := index $state.metadata.annotations "showcase.athenz.io/cert-signer" }}
+{{- $previousMode := index $state.metadata.annotations "showcase.athenz.io/pki-mode" }}
+{{- /* The old provided/selfsigned setup already uses these same issuer files. */}}
+{{- $sameProvidedKeys := and (eq $previousMode "provided") (eq $previous "selfsigned") (eq $signer "external") (not $issuerSecret) (not $legacy) }}
+{{- if or (ne $mode $previousMode) (and (ne $previous $signer) (not $sameProvidedKeys)) }}
 {{- fail "migrate the existing core PKI before changing its signer or Secret ownership" }}
+{{- end }}
 {{- end }}
 {{- if $legacy }}
 {{- $old := lookup "v1" "Secret" "athenz" "showcase-pki" }}
@@ -40,6 +47,7 @@ metadata:
 {{- end }}
 {{- $core := splitList " " (include "athenz-showcase.coreSecrets" .) }}
 {{- $generated := concat $core (splitList " " (include "athenz-showcase.optionalSecrets" .)) }}
+{{- if and $issuerSecret (has $issuerSecret (append $generated "showcase-core-pki")) }}{{ fail "zts.externalSignerSecret must name a separate, externally managed issuer Secret" }}{{ end }}
 {{- $access := $core }}
 {{- $connection := "" }}
 {{- if eq $signer "vault" }}{{ $connection = .Values.vault.appRoleSecret }}{{ end }}
@@ -148,8 +156,22 @@ spec:
     spec:
       restartPolicy: Never
       serviceAccountName: showcase-core-pki
+      {{- if $issuerSecret }}
+      volumes:
+        - name: external-ca
+          secret:
+            secretName: {{ $issuerSecret | quote }}
+            items:
+              - {key: tls.key, path: tls.key}
+              - {key: tls.crt, path: tls.crt}
+              - {key: ca.crt, path: ca.crt}
+      {{- end }}
       containers:
         - name: bootstrap
+          {{- if $issuerSecret }}
+          volumeMounts:
+            - {name: external-ca, mountPath: /external-ca, readOnly: true}
+          {{- end }}
           image: {{ include "athenz-showcase.image" (list . .Values.pki.apiImage) | quote }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
           env:
@@ -164,5 +186,8 @@ spec:
             - |
 {{ .Files.Get "files/hooks/api.sh" | indent 14 }}
 {{ .Files.Get "files/hooks/secret.sh" | indent 14 }}
+{{- if eq $signer "external" }}
+{{ .Files.Get "files/hooks/external-issuer.sh" | indent 14 }}
+{{- end }}
 {{ .Files.Get "files/hooks/core-pki.sh" | indent 14 }}
 {{- end }}

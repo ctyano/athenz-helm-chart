@@ -11,7 +11,7 @@ metadata:
   name: crypki
 {{- end }}
 {{- $signer := include "athenz-showcase.signer" . | replace "selfsigned" "keystore" }}
-{{- if not (has $signer (list "keystore" "crypki" "vault")) }}{{ fail "zts.certSigner must be keystore, crypki, or vault" }}{{ end }}
+{{- if eq $signer "external" }}{{ fail "install phase=core with your existing CA to use zts.certSigner=external" }}{{ end }}
 {{- if not .Values.pki.existing }}
 {{- $stored := lookup "v1" "Secret" "athenz" "showcase-pki" -}}
 {{- $material := dict -}}

@@ -43,7 +43,7 @@ service_files() {
     sync_files athenz-cacert ca.cert.pem
     sync_files athenz-zms-keys zms.private.pem
     sync_files athenz-zms-certs zms.cert.pem
-    if [ "$SIGNER" = selfsigned ]; then
+    if [ "$SIGNER" = selfsigned ] || { [ "$SIGNER" = external ] && [ ! -d /external-ca ]; }; then
         sync_files athenz-zts-keys zts.private.pem zts.public.pem ca.private.pem
     else
         sync_files athenz-zts-keys zts.private.pem zts.public.pem
@@ -140,7 +140,10 @@ connect_signer() {
     esac
 }
 check_issuer() {
-    if [ "$SIGNER" = selfsigned ]; then return; fi
+    case "$SIGNER" in
+        selfsigned) return ;;
+        external) check_external_issuer; return ;;
+    esac
     if [ "$MODE" = provided ]; then
         openssl verify -partial_chain -CAfile ca.cert.pem backend.crt >/dev/null
     else
@@ -159,9 +162,12 @@ issue_leaf() {
         -addext "subjectAltName=$sans" -addext "basicConstraints=CA:FALSE" \
         -addext "keyUsage=nonRepudiation,digitalSignature,keyEncipherment" -addext "extendedKeyUsage=$eku"
     case "$SIGNER" in
-        selfsigned)
-            openssl x509 -req -in request.csr -CA ca.cert.pem -CAkey ca.private.pem \
-                -set_serial "0x$(openssl rand -hex 16)" -days "$VALIDITY_DAYS" -extfile extensions -out "$name.cert.pem" ;;
+        selfsigned|external)
+            local cert=ca.cert.pem key=ca.private.pem
+            if [ "$SIGNER" = external ]; then cert=issuer.crt; key=/external-ca/tls.key; fi
+            openssl x509 -req -in request.csr -CA "$cert" -CAkey "$key" \
+                -set_serial "0x$(openssl rand -hex 16)" -days "$VALIDITY_DAYS" -extfile extensions -out "$name.cert.pem"
+            if [ "$SIGNER" = external ]; then cat intermediates.crt >> "$name.cert.pem"; fi ;;
         crypki)
             jq -n --rawfile csr request.csr '{csr: $csr, key_meta: {identifier: "athenz"}, validity: 2592000}' > request
             crypki_api -H 'Content-Type: application/json' --data-binary @request > response
@@ -182,7 +188,7 @@ if [ "$MODE" = provided ] || [ -n "$ready" ]; then
     validate_material
     check_issuer
     if [ -n "$ready" ]; then
-        if [ "$MODE" = managed ] && [ "$SIGNER" != selfsigned ]; then
+        if [ "$MODE" = managed ] && [ -n "$CONNECTION_SECRET" ]; then
             # The ZTS client must still have the credentials validated above.
             case "$SIGNER" in vault) set -- role_id secret_id ;; crypki) set -- ca.crt client.crt client.key ;; esac
             for key do cp "$key" "$key.expected"; done
@@ -209,6 +215,9 @@ else
             openssl req -new -x509 -key ca.private.pem -subj "/CN=$CA_NAME" -days "$VALIDITY_DAYS" \
                 -addext 'subjectKeyIdentifier=hash' -addext 'basicConstraints=critical,CA:TRUE' \
                 -addext 'keyUsage=critical,keyCertSign,cRLSign' -out ca.cert.pem
+        elif [ "$SIGNER" = external ]; then
+            { cat /external-ca/tls.crt; printf '\n'; cat /external-ca/ca.crt; } > ca.cert.pem
+            check_external_issuer
         else
             cp backend.crt ca.cert.pem
         fi

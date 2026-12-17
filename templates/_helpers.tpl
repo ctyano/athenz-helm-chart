@@ -60,8 +60,8 @@ app.kubernetes.io/component: {{ .Values.phase | quote }}
 {{- define "athenz-showcase.signer" -}}
 {{- $signer := .Values.zts.certSigner -}}
 {{- if eq $signer "keystore" -}}selfsigned
-{{- else if has $signer (list "selfsigned" "crypki" "vault") -}}{{ $signer }}
-{{- else -}}{{ fail "zts.certSigner must be selfsigned, crypki, or vault (keystore is an alias for selfsigned)" }}
+{{- else if has $signer (list "selfsigned" "external" "crypki" "vault") -}}{{ $signer }}
+{{- else -}}{{ fail "zts.certSigner must be selfsigned, external, crypki, or vault (keystore is an alias for selfsigned)" }}
 {{- end -}}
 {{- end -}}
 

@@ -87,7 +87,10 @@ zts:
   #     athenz.graceful_shutdown_timeout: 45000
   properties: {}
   # For crypki or vault, install the matching signer phase before core.
-  certSigner: selfsigned # selfsigned (legacy alias: keystore), crypki, or vault
+  certSigner: selfsigned # selfsigned (legacy alias: keystore), external, crypki, or vault
+  # With external, optionally read the issuer from this Secret in athenz (tls.crt, tls.key, ca.crt).
+  # When empty, external uses the pre-provisioned core Secrets, including ca.private.pem.
+  externalSignerSecret: ""
   # Start with zms. Upgrade core to s3 after the first successful syncer Job.
   changeLogStore: zms # zms or s3
 

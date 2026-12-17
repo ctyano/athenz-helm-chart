@@ -34,7 +34,7 @@ You can install `core` as the first Helm release when the `athenz` namespace and
 | `athenz-cacert` | `ca.cert.pem` | Clients and servers use this CA bundle to verify peer certificates. The ZTS keystore signer also takes its issuer certificate from this bundle. |
 | `athenz-zms-keys` | `zms.private.pem` | ZMS uses this private key to serve HTTPS and sign the domain data it sends to ZTS. |
 | `athenz-zms-certs` | `zms.cert.pem` | ZMS presents this server certificate to HTTPS clients as `sys.auth.zms`. |
-| `athenz-zts-keys` | `zts.private.pem`, `zts.public.pem`, `ca.private.pem` | ZTS uses its service private key for TLS and to sign role tokens. At startup it registers the matching public key in ZMS. The keystore signer uses `ca.private.pem` to issue service and role certificates. |
+| `athenz-zts-keys` | `zts.private.pem`, `zts.public.pem`, plus `ca.private.pem` for a keystore signer without a separate issuer Secret | ZTS uses its service private key for TLS and to sign role tokens. At startup it registers the matching public key in ZMS. The keystore signer uses the CA private key to issue service and role certificates. |
 | `athenz-zts-certs` | `zts.cert.pem` | ZTS presents this certificate as `sys.auth.zts` both when serving HTTPS and when authenticating to ZMS as a client. |
 | `athenz-ui-keys` | `ui.private.pem`, `ui.public.pem`, `ui.cert.pem` | The UI uses its private key and certificate to serve HTTPS and authenticate to ZMS as `sys.auth.webui`. The UI Deployment also mounts the matching public key. |
 | `athenz-admin-keys` | `athenz_admin.private.pem`, `athenz_admin.cert.pem` | ZTS init containers use this key and client certificate to authenticate to ZMS as `user.athenz_admin`, register the ZTS public key, and generate `athenz.conf`. |
@@ -67,19 +67,47 @@ Core validates supplied Secrets and preserves their ownership. When adding an op
 
 ### Choose the certificate issuer
 
-Choose the signer before installing core. The same backend issues the initial certificates and the certificates ZTS requests at runtime.
+Choose the signer before installing core. When core generates the initial certificates, it uses the same issuer that ZTS uses at runtime.
 
 | `zts.certSigner` | Install order | Signing key and client credentials |
 | --- | --- | --- |
 | `selfsigned` (default) | core | Core generates the CA and projects its signing key into the ZTS keystore signer. `keystore` remains an alias. |
+| `external` | core | ZTS uses the keystore signer with a supplied intermediate CA certificate and its matching private key. The root private key stays outside the cluster. |
 | `crypki` | crypki, then core | Crypki runs the signing CA in SoftHSM. Its separate transport CA issues server and client mTLS credentials. Core reads only the client Secret in `crypki`. |
 | `vault` | vault, then core | Vault PKI holds the signing key. The Vault release publishes an AppRole in `vault`. Core uses it to sign CSRs and supplies it to ZTS. |
 
 On a new managed installation, core stages the generated keys and signed certificates in `showcase-core-pki` so that a failed Job can resume. Once the validated Secrets are in place, it replaces the staging data with a readiness flag. Upgrading core validates and reuses those credentials. A different signer or issuing CA requires an explicit trust migration. Plan renewal before expiry. The bundled Crypki and Vault integrations request 30-day leaf certificates. The bundled Vault runs in development mode and can lose its CA when restarted.
 
-For a managed Crypki installation, set `crypki.tls.existing=true` in both releases to supply the transport credentials. Provide `ca.crt`, `server.crt`, `server.key`, `client.crt` and `client.key` in `crypki.tls.serverSecret` in namespace `crypki`, and the three client entries (`ca.crt`, `client.crt`, `client.key`) in `crypki.tls.clientSecret` in namespace `athenz`. The Crypki readiness probe uses the client pair. With `pki.existing=true` and an external signer, supply the leaf certificates and CA bundle, omit `ca.private.pem`, and provide the Crypki client Secret or `vault.appRoleSecret` (`role_id`, `secret_id`) in `athenz`.
+For a managed Crypki installation, set `crypki.tls.existing=true` in both releases to supply the transport credentials. Provide `ca.crt`, `server.crt`, `server.key`, `client.crt` and `client.key` in `crypki.tls.serverSecret` in namespace `crypki`, and the three client entries (`ca.crt`, `client.crt`, `client.key`) in `crypki.tls.clientSecret` in namespace `athenz`. The Crypki readiness probe uses the client pair. With `pki.existing=true` and Crypki or Vault, supply the leaf certificates and CA bundle, omit `ca.private.pem`, and provide the Crypki client Secret or `vault.appRoleSecret` (`role_id`, `secret_id`) in `athenz`.
 
 **Upgrading existing releases.** Keep the old PKI release installed with its current signer. The chart retains `phase=pki` for upgrades of that release. Core recognizes the existing bootstrap ServiceAccount and reuses the PKI release's Secrets and RBAC. Existing core-only installs with a supplied `athenz-cacert` also keep their original ownership. Removing an old PKI release can delete its namespaces and all their contents. To retire it, migrate its resources and namespace ownership separately.
+
+### Use an externally issued intermediate CA
+
+If you already have the seven core Secrets listed above, set `zts.certSigner=external`. Core reads the intermediate's private key from `athenz-zts-keys/ca.private.pem` and selects the matching CA certificate from `athenz-cacert/ca.cert.pem`. Include the intermediate, any parent intermediates, and the public root certificate in that bundle. For a new release, run the following command from the chart root.
+
+```sh
+helm upgrade --install showcase-core . -n default --set phase=core --set zts.certSigner=external --wait --wait-for-jobs --timeout 15m
+```
+
+For an existing core-only `selfsigned` release that already uses these supplied Secrets, preserve its values with `helm upgrade showcase-core . -n default --reuse-values --set zts.certSigner=external --wait --wait-for-jobs --timeout 15m`. The bootstrap Job verifies the same intermediate and retains the original Secret ownership.
+
+If you have only the CA credentials, create an issuer Secret in the existing `athenz` namespace and set `zts.externalSignerSecret` to its name. Core then generates the service keys and initial certificates. Use an unencrypted intermediate private key, its PEM certificate, and a PEM file containing the public parent chain through the root. Run the following commands from the chart root with Helm and kubectl targeting the showcase cluster and the CA files in a private directory.
+
+```sh
+CA_DIR=/path/to/issuer
+kubectl -n athenz create secret generic zts-issuer \
+  --from-file=tls.key="$CA_DIR/intermediate.key" \
+  --from-file=tls.crt="$CA_DIR/intermediate.crt" \
+  --from-file=ca.crt="$CA_DIR/parent-chain.pem"
+helm upgrade --install showcase-core . -n default --set phase=core \
+  --set zts.certSigner=external --set zts.externalSignerSecret=zts-issuer \
+  --wait --wait-for-jobs --timeout 15m
+```
+
+The bootstrap Job checks that the intermediate is authorized to sign certificates, matches the key, and chains to a supplied root. It records the intermediate certificate's SHA-256 fingerprint. Renewing or replacing that certificate requires an explicit trust migration, even when reusing the key. Core mounts the issuer Secret read-only and leaves it in place on uninstall. When supplying both a dedicated issuer Secret and pre-issued service certificates, include the issuer and its parent chain in `athenz-cacert`. In this layout `athenz-zts-keys` needs only the ZTS service key pair.
+
+Athenz v1.12.52 derives the authority key identifier (AKI) in issued certificates from the signer’s private key. With an ECDSA issuer or a nonstandard subject key identifier, the chart sets `athenz.crypto.authority_key_identifier=false` for ZTS so it can issue certificates that chain to that intermediate. Standard RSA issuers retain the default AKI. An explicit setting in `zts.properties` takes precedence.
 
 ### Crypki and user authentication
 
@@ -216,7 +244,7 @@ The chart package includes the [GPLv3](LICENSE) and
 
 ## CI validation
 
-[helm-lint.yaml](.github/workflows/helm-lint.yaml) runs `helm lint --strict` for every phase and the Crypki, Vault, and S3 core variants on pushes and pull requests to `main`. Its `build` job satisfies the required GitHub status check. From the chart root, run `bash scripts/test-core-pki.sh selfsigned` (or `crypki` or `vault`) for an integration test in a disposable kind cluster. It requires Docker, kind, kubectl, Helm, jq, and OpenSSL. The test requests a certificate from ZTS, verifies its chain, and checks upgrades and uninstallation.
+[helm-lint.yaml](.github/workflows/helm-lint.yaml) runs `helm lint --strict` for every phase, each core signer, and the S3 change log store on pushes and pull requests to `main`. Its `build` job satisfies the required GitHub status check. From the chart root, run `bash scripts/test-core-pki.sh selfsigned` (or `external`, `crypki`, or `vault`) for an integration test in a disposable kind cluster. It requires Docker, kind, kubectl, Helm, jq, and OpenSSL. The test requests a certificate from ZTS, verifies its chain, and checks upgrades and uninstallation.
 
 Core generates its Athenz private keys inside the cluster. Values and Secrets rendered directly by Helm, including generated Crypki transport credentials and legacy PKI material, can appear in release history. The default Keycloak password and RustFS credentials are the same test values as in the original showcase; change them through values on shared clusters. The `rustfs` CoreDNS change requires access to the ConfigMap and Deployment in `kube-system`. The `syncer` PVC requires a StorageClass that supports dynamic provisioning.
 

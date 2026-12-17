@@ -37,7 +37,7 @@ for signer in keystore crypki vault; do
       (index("ca.private.pem") != null) == ($signer == "keystore") and index("crypki.private.pem") == null'
 done
 
-for signer in selfsigned keystore crypki vault; do
+for signer in selfsigned keystore external crypki vault; do
   helm lint . --strict --set phase=core --set "zts.certSigner=$signer"
   helm template check . --set phase=core --set "zts.certSigner=$signer" |
     yq -o=json -I=0 '.' | jq -se --arg signer "$signer" '
@@ -58,3 +58,25 @@ helm template check . --set phase=core --set pki.existing=true --set namespaces.
   yq -o=json -I=0 '.' | jq -se '
     [.[] | select(.kind == "Secret") | .metadata.name] == ["showcase-core-pki"] and
     all(.[]; .kind != "Namespace")'
+
+# External with no dedicated issuer consumes only supplied Secrets. A named
+# issuer supplies the key directly to ZTS and never belongs to the release.
+for issuer_secret in '' test-issuer; do
+  helm template check . --set phase=core --set zts.certSigner=external --set-string "zts.externalSignerSecret=$issuer_secret" |
+    yq -o=json -I=0 '.' | jq -se --arg issuer "$issuer_secret" '
+      [.[] | select(.kind == "Secret") | .metadata.name] as $secrets |
+      first(.[] | select(.kind == "Deployment" and .metadata.name == "athenz-zts-server") |
+        .spec.template.spec.volumes[] | select(.name == "athenz-zts-keys")) as $keys |
+      if $issuer == "" then $secrets == ["showcase-core-pki"] and any($keys.secret.items[]; .key == "ca.private.pem")
+      else ($secrets | index($issuer) == null and index("athenz-zts-keys") != null) and
+        any($keys.projected.sources[].secret; .name == $issuer and .items == [{"key":"tls.key","path":"ca.private.pem"}]) and
+        all(.[] | select(.kind == "Role") | .rules[] | select(.verbs | index("patch")); (.resourceNames | index($issuer)) == null) and
+        any(.[] | select(.kind == "Job") | .spec.template.spec.volumes[]; .secret.secretName == $issuer)
+      end'
+done
+helm template check . --set phase=core --set zts.certSigner=external --set-string 'zts.properties.athenz\.crypto\.authority_key_identifier=true' |
+  yq -o=json -I=0 'select(.kind == "Deployment" and .metadata.name == "athenz-zts-server")' |
+  jq -e '.spec.template.spec.containers[0].env |
+    any(.[]; .name == "ATHENZ__CRYPTO__AUTHORITY_KEY_IDENTIFIER" and .value == "true") and
+    all(.[] | select(.name == "JAVA_OPTS"); (.value | contains("external-signer.args") | not))'
+bash scripts/test-external-issuer.sh
