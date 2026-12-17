@@ -27,4 +27,4 @@ store athenz-idp-certs --rawfile idp.cert.pem idp.cert.pem
 store athenz-zms-syncer-certs --rawfile zms-syncer.cert.pem zms-syncer.cert.pem
 set -- --rawfile ca.cert.pem ca.cert.pem
 for name in $names; do set -- "$@" --rawfile "$name.cert.pem" "$name.cert.pem"; done
-store showcase-pki "$@"
+store "$PKI_STATE_SECRET" "$@"

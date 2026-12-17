@@ -3,6 +3,11 @@ set -euo pipefail
 
 for phase in pki crypki vault core identityprovider workloads oauth2 rustfs syncer; do
   helm lint . --strict --set "phase=$phase"
+  helm template "athenz-$phase" . --set "phase=$phase" |
+    yq -o=json -I=0 '.' | jq -se '
+      [.[] | select(.kind) | .. | objects |
+        (.name?, .secretName?, .serviceAccountName?, .resourceNames[]?) | strings] |
+      length > 0 and all(.[]; contains("showcase") | not)'
 done
 helm lint . --strict --set phase=core --set zts.certSigner=crypki
 helm lint . --strict --set phase=core --set zts.certSigner=vault
@@ -24,7 +29,7 @@ for signer in keystore crypki vault; do
     yq -o=json -I=0 'select(.kind == "Secret")' |
     jq -se --arg signer "$signer" '
       def secret($n): first(.[] | select(.metadata.name == $n));
-      (secret("showcase-pki").data | has("ca.private.pem")) == ($signer == "keystore") and
+      (secret("athenz-pki").data | has("ca.private.pem")) == ($signer == "keystore") and
       (secret("athenz-zts-keys").stringData | has("ca.private.pem")) == ($signer == "keystore") and
       (any(.[]; .metadata.name == "crypki-keys")) == ($signer == "crypki") and
       (if $signer == "crypki" then
@@ -47,16 +52,16 @@ for signer in selfsigned keystore external crypki vault; do
       any(.[]; .kind == "Namespace" and .metadata.name == "athenz" and .metadata.annotations["helm.sh/resource-policy"] == "keep") and
       all(.[] | select(.kind == "Secret"); .data == null and .stringData == null) and
       ([.[] | select(.kind == "Deployment") | select(.metadata.name | IN("athenz-ui","athenz-zms-server","athenz-zts-server")) |
-        any(.spec.template.spec.volumes[]; .secret.secretName == "showcase-core-pki" and .secret.items[0].key == "ready")] == [true,true,true])'
+        any(.spec.template.spec.volumes[]; .secret.secretName == "athenz-core-pki" and .secret.items[0].key == "ready")] == [true,true,true])'
 done
 for phase in crypki vault; do
   helm template check . --set "phase=$phase" | yq -o=json -I=0 '.' | jq -se --arg phase "$phase" '
     all(.[]; .metadata.namespace != "athenz") and
-    any(.[]; .kind == "RoleBinding" and .metadata.namespace == $phase and any(.subjects[]; .name == "showcase-core-pki" and .namespace == "athenz"))'
+    any(.[]; .kind == "RoleBinding" and .metadata.namespace == $phase and any(.subjects[]; .name == "athenz-core-pki" and .namespace == "athenz"))'
 done
 helm template check . --set phase=core --set pki.existing=true --set namespaces.create=false |
   yq -o=json -I=0 '.' | jq -se '
-    [.[] | select(.kind == "Secret") | .metadata.name] == ["showcase-core-pki"] and
+    [.[] | select(.kind == "Secret") | .metadata.name] == ["athenz-core-pki"] and
     all(.[]; .kind != "Namespace")'
 
 # External with no dedicated issuer consumes only supplied Secrets. A named
@@ -67,7 +72,7 @@ for issuer_secret in '' test-issuer; do
       [.[] | select(.kind == "Secret") | .metadata.name] as $secrets |
       first(.[] | select(.kind == "Deployment" and .metadata.name == "athenz-zts-server") |
         .spec.template.spec.volumes[] | select(.name == "athenz-zts-keys")) as $keys |
-      if $issuer == "" then $secrets == ["showcase-core-pki"] and any($keys.secret.items[]; .key == "ca.private.pem")
+      if $issuer == "" then $secrets == ["athenz-core-pki"] and any($keys.secret.items[]; .key == "ca.private.pem")
       else ($secrets | index($issuer) == null and index("athenz-zts-keys") != null) and
         any($keys.projected.sources[].secret; .name == $issuer and .items == [{"key":"tls.key","path":"ca.private.pem"}]) and
         all(.[] | select(.kind == "Role") | .rules[] | select(.verbs | index("patch")); (.resourceNames | index($issuer)) == null) and

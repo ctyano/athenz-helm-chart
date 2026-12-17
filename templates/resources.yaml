@@ -5,6 +5,7 @@
 {{- $signer := include "athenz-showcase.signer" . -}}
 {{- $keystoreSigner := has $signer (list "selfsigned" "external") -}}
 {{- $issuerSecret := and (eq $signer "external") .Values.zts.externalSignerSecret -}}
+{{- $coreState := and (eq $phase "core") (include "athenz-showcase.sharedSecretName" "core-pki") -}}
 {{- $paths := .Files.Glob (printf "files/manifests/%s/**/*.yaml" $phase) -}}
 {{- range $path, $_ := $paths }}
 {{- $resource := fromYaml ($.Files.Get $path) -}}
@@ -175,18 +176,18 @@
 {{- if and (eq $phase "core") (eq $resource.kind "Deployment") (eq $name "athenz-zts-server") -}}
   {{- $pod := $resource.spec.template.spec -}}
   {{- $zts := index $pod.containers 0 -}}
-  {{- $_ := set $pod "volumes" (append $pod.volumes (dict "name" "showcase-ca-response" "emptyDir" dict)) -}}
+  {{- $_ := set $pod "volumes" (append $pod.volumes (dict "name" "ca-response" "emptyDir" dict)) -}}
   {{- $_ := set $pod "initContainers" (append $pod.initContainers (dict
-    "name" "showcase-ca-response"
+    "name" "ca-response"
     "image" $zts.image
     "imagePullPolicy" $zts.imagePullPolicy
     "command" (list "/bin/sh" "-ec")
     "args" (list "echo > /response/ca.pem; cat /ca/ca-certificates.crt >> /response/ca.pem")
     "volumeMounts" (list
       (dict "name" "athenz-cacert" "mountPath" "/ca" "readOnly" true)
-      (dict "name" "showcase-ca-response" "mountPath" "/response")))) -}}
+      (dict "name" "ca-response" "mountPath" "/response")))) -}}
   {{- $_ := set $zts "volumeMounts" (append $zts.volumeMounts (dict
-    "name" "showcase-ca-response" "mountPath" "/var/run/athenz/ca-response" "readOnly" true)) -}}
+    "name" "ca-response" "mountPath" "/var/run/athenz/ca-response" "readOnly" true)) -}}
   {{- range $pod.volumes -}}
     {{- if eq .name "athenz-zts-keys" -}}
       {{- $items := list -}}
@@ -254,7 +255,7 @@
       {{- end -}}
     {{- end -}}
     {{- $truststore := dict
-      "name" "showcase-zts-truststore"
+      "name" "prepare-zts-truststore"
       "image" $zts.image
       "imagePullPolicy" $zts.imagePullPolicy
       "command" (list "/bin/sh" "-ec")
@@ -319,7 +320,7 @@
 {{- end -}}
 {{- if and (eq $phase "core") (eq $resource.kind "Deployment") (has $name (list "athenz-zms-server" "athenz-zts-server" "athenz-ui")) -}}
   {{- $pod := $resource.spec.template.spec -}}
-  {{- $ready := dict "name" "pki-ready" "secret" (dict "secretName" "showcase-core-pki" "items" (list (dict "key" "ready" "path" "ready"))) -}}
+  {{- $ready := dict "name" "pki-ready" "secret" (dict "secretName" $coreState "items" (list (dict "key" "ready" "path" "ready"))) -}}
   {{- $_ := set $pod "volumes" (append $pod.volumes $ready) -}}
   {{- $container := first $pod.containers -}}
   {{- $_ := set $container "volumeMounts" (append $container.volumeMounts (dict "name" "pki-ready" "mountPath" "/var/run/showcase/pki" "readOnly" true)) -}}

@@ -2,7 +2,8 @@
 {{- $signer := include "athenz-showcase.signer" . }}
 {{- $issuerSecret := and (eq $signer "external") .Values.zts.externalSignerSecret }}
 {{- $legacy := include "athenz-showcase.legacyPki" . }}
-{{- $state := lookup "v1" "Secret" "athenz" "showcase-core-pki" }}
+{{- $stateName := include "athenz-showcase.sharedSecretName" "core-pki" }}
+{{- $state := lookup "v1" "Secret" "athenz" $stateName }}
 {{- $mode := "managed" }}
 {{- if $state }}
   {{- $mode = index $state.metadata.annotations "showcase.athenz.io/pki-mode" }}
@@ -27,7 +28,7 @@
 {{- end }}
 {{- end }}
 {{- if $legacy }}
-{{- $old := lookup "v1" "Secret" "athenz" "showcase-pki" }}
+{{- $old := lookup "v1" "Secret" "athenz" (include "athenz-showcase.sharedSecretName" "pki") }}
 {{- if $old }}
 {{- $oldSigner := index ($old.metadata.annotations | default dict) "showcase.athenz.io/cert-signer" }}
 {{- if and $oldSigner (ne ($oldSigner | replace "keystore" "selfsigned") $signer) }}{{ fail "core must use the signer of the existing PKI release" }}{{ end }}
@@ -46,13 +47,14 @@ metadata:
 {{- end }}
 {{- end }}
 {{- $core := splitList " " (include "athenz-showcase.coreSecrets" .) }}
-{{- $generated := concat $core (splitList " " (include "athenz-showcase.optionalSecrets" .)) }}
-{{- if and $issuerSecret (has $issuerSecret (append $generated "showcase-core-pki")) }}{{ fail "zts.externalSignerSecret must name a separate, externally managed issuer Secret" }}{{ end }}
+{{- $serviceKeys := include "athenz-showcase.sharedSecretName" "service-keys" }}
+{{- $generated := append (concat $core (splitList " " (include "athenz-showcase.optionalSecrets" .))) $serviceKeys }}
+{{- if and $issuerSecret (has $issuerSecret (append $generated $stateName)) }}{{ fail "zts.externalSignerSecret must name a separate, externally managed issuer Secret" }}{{ end }}
 {{- $access := $core }}
 {{- $connection := "" }}
 {{- if eq $signer "vault" }}{{ $connection = .Values.vault.appRoleSecret }}{{ end }}
 {{- if eq $signer "crypki" }}{{ $connection = .Values.crypki.tls.clientSecret }}{{ end }}
-{{- if and $connection (has $connection (append $generated "showcase-core-pki")) }}{{ fail "the signer client Secret must have a name different from core PKI Secrets" }}{{ end }}
+{{- if and $connection (has $connection (append $generated $stateName)) }}{{ fail "the signer client Secret must have a name different from core PKI Secrets" }}{{ end }}
 {{- if eq $mode "managed" }}
 {{- if and $connection (not (and (eq $signer "crypki") .Values.crypki.tls.existing)) }}{{ $generated = append $generated $connection }}{{ end }}
 {{- range $generated }}
@@ -69,23 +71,25 @@ type: Opaque
 apiVersion: v1
 kind: Secret
 metadata:
-  name: showcase-core-pki
+  name: {{ $stateName }}
   namespace: athenz
   annotations:
     showcase.athenz.io/cert-signer: {{ $signer }}
     showcase.athenz.io/pki-mode: {{ $mode }}
 type: Opaque
 ---
+{{- $readsBackend := and (eq $mode "managed") (not (and (eq $signer "crypki") .Values.crypki.tls.existing)) }}
+{{- $coreAccount := include "athenz-showcase.corePkiAccount" (ternary $signer "" $readsBackend) }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: showcase-core-pki
+  name: {{ $coreAccount }}
   namespace: athenz
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: showcase-core-pki
+  name: {{ $coreAccount }}
   namespace: athenz
 rules:
   - apiGroups: [""]
@@ -94,28 +98,29 @@ rules:
     verbs: ["get"]
   - apiGroups: [""]
     resources: ["secrets"]
-    resourceNames: {{ (append (ternary $generated (list) (eq $mode "managed")) "showcase-core-pki") | toJson }}
+    resourceNames: {{ (append (ternary $generated (list) (eq $mode "managed")) $stateName) | toJson }}
     verbs: ["patch"]
   - apiGroups: [""]
     resources: ["secrets"]
-    resourceNames: ["showcase-core-pki"]
+    resourceNames: [{{ $stateName | quote }}]
     verbs: ["get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: showcase-core-pki
+  name: {{ $coreAccount }}
   namespace: athenz
-roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: showcase-core-pki}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $coreAccount }}}
 subjects:
-  - {kind: ServiceAccount, name: showcase-core-pki, namespace: athenz}
+  - {kind: ServiceAccount, name: {{ $coreAccount }}, namespace: athenz}
 ---
-{{- $account := lookup "v1" "ServiceAccount" "athenz" "showcase-pki" }}
+{{- $bootstrapAccount := include "athenz-showcase.bootstrapAccount" . }}
+{{- $account := lookup "v1" "ServiceAccount" "athenz" $bootstrapAccount }}
 {{- if or (not $account) (hasKey ($account.metadata.annotations | default dict) "showcase.athenz.io/core-bootstrap") }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: showcase-pki
+  name: {{ $bootstrapAccount }}
   namespace: athenz
   annotations:
     showcase.athenz.io/core-bootstrap: "true"
@@ -123,7 +128,7 @@ metadata:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: showcase-identity-bootstrap
+  name: athenz-identity-bootstrap
   namespace: athenz
 rules:
   - apiGroups: [""]
@@ -137,11 +142,11 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: showcase-identity-bootstrap
+  name: athenz-identity-bootstrap
   namespace: athenz
-roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: showcase-identity-bootstrap}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: athenz-identity-bootstrap}
 subjects:
-  - {kind: ServiceAccount, name: showcase-pki, namespace: athenz}
+  - {kind: ServiceAccount, name: {{ $bootstrapAccount }}, namespace: athenz}
 ---
 {{- end }}
 apiVersion: batch/v1
@@ -155,7 +160,7 @@ spec:
   template:
     spec:
       restartPolicy: Never
-      serviceAccountName: showcase-core-pki
+      serviceAccountName: {{ $coreAccount }}
       {{- if $issuerSecret }}
       volumes:
         - name: external-ca
@@ -175,6 +180,8 @@ spec:
           image: {{ include "athenz-showcase.image" (list . .Values.pki.apiImage) | quote }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
           env:
+            - {name: PKI_STATE_SECRET, value: {{ $stateName | quote }}}
+            - {name: SERVICE_KEYS_SECRET, value: {{ $serviceKeys | quote }}}
             - {name: SIGNER, value: {{ $signer | quote }}}
             - {name: MODE, value: {{ $mode | quote }}}
             - {name: CA_NAME, value: {{ .Values.pki.caCommonName | quote }}}

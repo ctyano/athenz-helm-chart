@@ -11,4 +11,4 @@ set --
 for service in identityprovider authorizer authzenvoy authzwebhook authzproxy client; do
     set -- "$@" --rawfile "$service.public.pem" "/public/$service.public.pem"
 done
-patch showcase-service-keys "$@"
+patch "$SERVICE_KEYS_SECRET" "$@"

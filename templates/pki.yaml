@@ -13,12 +13,13 @@ metadata:
 {{- $signer := include "athenz-showcase.signer" . | replace "selfsigned" "keystore" }}
 {{- if eq $signer "external" }}{{ fail "install phase=core with your existing CA to use zts.certSigner=external" }}{{ end }}
 {{- if not .Values.pki.existing }}
-{{- $stored := lookup "v1" "Secret" "athenz" "showcase-pki" -}}
+{{- $stateName := include "athenz-showcase.sharedSecretName" "pki" -}}
+{{- $stored := lookup "v1" "Secret" "athenz" $stateName -}}
 {{- $material := dict -}}
 {{- if and $stored $stored.data -}}
   {{- $previous := index ($stored.metadata.annotations | default dict) "showcase.athenz.io/cert-signer" -}}
   {{- if and $previous (ne $previous $signer) -}}
-    {{- fail "the existing showcase-pki Secret belongs to a different signer; migrate the issuer and trust before changing zts.certSigner" -}}
+    {{- fail "the existing PKI Secret belongs to a different signer; migrate the issuer and trust before changing zts.certSigner" -}}
   {{- end -}}
   {{- if not $previous -}}
     {{- /* Older releases copied the initial issuer into the transport CA entry.
@@ -65,7 +66,7 @@ metadata:
 apiVersion: v1
 kind: Secret
 metadata:
-  name: showcase-pki
+  name: {{ $stateName }}
   annotations:
     showcase.athenz.io/cert-signer: {{ $signer | quote }}
   namespace: athenz
@@ -185,7 +186,7 @@ stringData:
 apiVersion: v1
 kind: Secret
 metadata:
-  name: showcase-service-keys
+  name: {{ include "athenz-showcase.sharedSecretName" "service-keys" }}
   namespace: athenz
 type: Opaque
 stringData:

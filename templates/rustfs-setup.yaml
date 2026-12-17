@@ -14,7 +14,7 @@ stringData:
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: showcase-rustfs
+  name: rustfs-setup
   namespace: athenz
 {{- if .Values.rustfs.patchCoreDNS }}
 ---
@@ -44,7 +44,7 @@ roleRef:
   name: {{ .Release.Name }}-rustfs-coredns
 subjects:
   - kind: ServiceAccount
-    name: showcase-rustfs
+    name: rustfs-setup
     namespace: athenz
 ---
 apiVersion: v1
@@ -72,7 +72,7 @@ spec:
   template:
     spec:
       restartPolicy: Never
-      serviceAccountName: showcase-rustfs
+      serviceAccountName: rustfs-setup
       {{- if .Values.rustfs.patchCoreDNS }}
       volumes:
         - name: script
@@ -151,7 +151,7 @@ spec:
   template:
     spec:
       restartPolicy: Never
-      serviceAccountName: showcase-rustfs
+      serviceAccountName: rustfs-setup
       volumes:
         - name: script
           configMap:

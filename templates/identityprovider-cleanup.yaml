@@ -13,7 +13,7 @@ spec:
   template:
     spec:
       restartPolicy: Never
-      serviceAccountName: showcase-pki
+      serviceAccountName: {{ include "athenz-showcase.bootstrapAccount" . }}
       containers:
         - name: remove-generated-secrets
           image: {{ include "athenz-showcase.image" (list . .Values.hooks.apiImage) | quote }}

@@ -1,8 +1,9 @@
 {{- if and (eq .Values.phase "crypki") (include "athenz-showcase.legacyPki" .) }}
+{{- $stateName := include "athenz-showcase.sharedSecretName" "pki" }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: showcase-crypki-sign
+  name: athenz-crypki-sign
   namespace: athenz
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -21,7 +22,7 @@ rules:
       - athenz-ui-keys
       - athenz-idp-certs
       - athenz-zms-syncer-certs
-      - showcase-pki
+      - {{ $stateName }}
     verbs: ["patch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -35,7 +36,7 @@ roleRef:
   name: {{ .Release.Name }}-crypki-sign
 subjects:
   - kind: ServiceAccount
-    name: showcase-crypki-sign
+    name: athenz-crypki-sign
     namespace: athenz
 ---
 apiVersion: batch/v1
@@ -52,11 +53,11 @@ spec:
   template:
     spec:
       restartPolicy: Never
-      serviceAccountName: showcase-crypki-sign
+      serviceAccountName: athenz-crypki-sign
       volumes:
         - name: pki
           secret:
-            secretName: showcase-pki
+            secretName: {{ $stateName }}
             items:
               {{- range (list "zms" "zts" "athenz_admin" "ui" "idp" "zms-syncer") }}
               - key: {{ . }}.private.pem
@@ -104,6 +105,7 @@ spec:
           image: {{ include "athenz-showcase.image" (list . .Values.pki.apiImage) | quote }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
           env:
+            - {name: PKI_STATE_SECRET, value: {{ $stateName | quote }}}
             - name: EXISTING_ISSUERS
               value: {{ include "athenz-showcase.legacyIssuers" . | quote }}
           command: ["/bin/sh", "-ec"]

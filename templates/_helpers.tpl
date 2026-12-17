@@ -52,7 +52,7 @@
 {{- end -}}
 
 {{- define "athenz-showcase.hookLabels" -}}
-app.kubernetes.io/name: athenz-showcase
+app.kubernetes.io/name: {{ .Chart.Name }}
 app.kubernetes.io/instance: {{ .Release.Name | quote }}
 app.kubernetes.io/component: {{ .Values.phase | quote }}
 {{- end -}}
@@ -65,12 +65,63 @@ app.kubernetes.io/component: {{ .Values.phase | quote }}
 {{- end -}}
 {{- end -}}
 
-{{/* The old PKI release also created this account when pki.existing was true. */}}
+{{/* Producers and consumers are separate releases. Resolve the same live Secret
+     in both so upgrades keep credential data and externally supplied keys. */}}
+{{- define "athenz-showcase.sharedSecretName" -}}
+{{- $old := printf "showcase-%s" . -}}
+{{- $new := printf "athenz-%s" . -}}
+{{- $name := $new -}}
+{{- with lookup "v1" "Secret" "athenz" $old -}}
+  {{- $name = $old -}}
+  {{- $previous := . -}}
+  {{- with lookup "v1" "Secret" "athenz" $new -}}
+    {{- /* Either name could already belong to an unrelated Secret, for example
+           the external issuer. Only switch names if the PKI data identifies one. */ -}}
+    {{- $oldMatches := include "athenz-showcase.isPkiSecret" (list $old $previous) -}}
+    {{- $newMatches := include "athenz-showcase.isPkiSecret" (list $new .) -}}
+    {{- if eq $oldMatches $newMatches -}}
+      {{- fail (printf "ambiguous PKI Secrets athenz/%s and athenz/%s" $old $new) -}}
+    {{- end -}}
+    {{- if $newMatches }}{{ $name = $new }}{{ end -}}
+  {{- end -}}
+{{- end -}}
+{{- $name -}}
+{{- end -}}
+
+{{- define "athenz-showcase.isPkiSecret" -}}
+{{- $name := index . 0 -}}
+{{- $secret := index . 1 -}}
+{{- $data := default dict $secret.data -}}
+{{- if hasSuffix "-core-pki" $name -}}
+  {{- if hasKey ($secret.metadata.annotations | default dict) "showcase.athenz.io/pki-mode" -}}true{{- end -}}
+{{- else if hasSuffix "-service-keys" $name -}}
+  {{- if regexMatch "[.](public|private)[.]pem( |$)" (join " " (keys $data)) -}}true{{- end -}}
+{{- else if hasKey $data "zms.private.pem" -}}true
+{{- end -}}
+{{- end -}}
+
+{{- define "athenz-showcase.bootstrapAccount" -}}
+{{- if lookup "v1" "ServiceAccount" "athenz" "showcase-pki" -}}showcase-pki
+{{- else -}}athenz-bootstrap
+{{- end -}}
+{{- end -}}
+
+{{/* An older signer can grant access to its client Secret before core exists. */}}
+{{- define "athenz-showcase.corePkiAccount" -}}
+{{- $oldAccount := lookup "v1" "ServiceAccount" "athenz" "showcase-core-pki" -}}
+{{- if or $oldAccount (and (has . (list "crypki" "vault")) (lookup "rbac.authorization.k8s.io/v1" "RoleBinding" . "showcase-core-signer-client")) -}}showcase-core-pki
+{{- else -}}athenz-core-pki
+{{- end -}}
+{{- end -}}
+
+{{/* The PKI release also creates this account when pki.existing is true. */}}
 {{- define "athenz-showcase.legacyPki" -}}
-{{- $account := lookup "v1" "ServiceAccount" "athenz" "showcase-pki" -}}
+{{- $name := include "athenz-showcase.bootstrapAccount" . -}}
+{{- $account := lookup "v1" "ServiceAccount" "athenz" $name -}}
 {{- if $account -}}
   {{- $owner := index ($account.metadata.annotations | default dict) "meta.helm.sh/release-name" -}}
-  {{- if and $owner (not (hasKey ($account.metadata.annotations | default dict) "showcase.athenz.io/core-bootstrap")) (lookup "rbac.authorization.k8s.io/v1" "Role" "athenz" (printf "%s-showcase-bootstrap" $owner)) -}}true{{- end -}}
+  {{- $role := printf "%s-%s" $owner (ternary "showcase-bootstrap" "bootstrap" (eq $name "showcase-pki")) -}}
+  {{- if and $owner (not (hasKey ($account.metadata.annotations | default dict) "showcase.athenz.io/core-bootstrap")) (lookup "rbac.authorization.k8s.io/v1" "Role" "athenz" $role) -}}true{{- end -}}
 {{- end -}}
 {{- end -}}
 
@@ -78,7 +129,7 @@ app.kubernetes.io/component: {{ .Values.phase | quote }}
 athenz-cacert athenz-zms-keys athenz-zms-certs athenz-zts-keys athenz-zts-certs athenz-ui-keys athenz-admin-keys
 {{- end -}}
 {{- define "athenz-showcase.optionalSecrets" -}}
-athenz-idp-keys athenz-idp-certs athenz-zms-syncer-keys athenz-zms-syncer-certs showcase-service-keys
+athenz-idp-keys athenz-idp-certs athenz-zms-syncer-keys athenz-zms-syncer-certs
 {{- end -}}
 
 {{- define "athenz-showcase.crypkiTLS" -}}
@@ -100,7 +151,7 @@ athenz-idp-keys athenz-idp-certs athenz-zms-syncer-keys athenz-zms-syncer-certs 
 
 {{/* A reinstalled legacy backend must preserve certificates already published by PKI. */}}
 {{- define "athenz-showcase.legacyIssuers" -}}
-{{- with lookup "v1" "Secret" "athenz" "showcase-pki" -}}
+{{- with lookup "v1" "Secret" "athenz" (include "athenz-showcase.sharedSecretName" "pki") -}}
   {{- $signer := index (.metadata.annotations | default dict) "showcase.athenz.io/cert-signer" -}}
   {{- if and $.Release.IsInstall $signer (ne $signer $.Values.phase) -}}
     {{- fail "the selected backend differs from the existing PKI signer; migrate the issuer before installing it" -}}

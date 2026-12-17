@@ -8,19 +8,21 @@ Install Helm releases in the `default` namespace so their release records remain
 
 Run the following commands from the repository root. Add the same `-f my-values.yaml` to every command to share registry and storage settings across phases.
 
+The examples use `athenz-<phase>` release names for new installations. For an existing installation, use the original release name for every upgrade and uninstall. For example, upgrade a release installed as `showcase-core` with `helm upgrade showcase-core . -n default --reuse-values --wait --wait-for-jobs --timeout 15m`. Find the installed names with `helm list -n default`.
+
 ### Basic setup
 
 The default `selfsigned` setup starts with `core`. Its bootstrap Job generates a self-signed CA, signs the initial certificates, and prepares public keys for the optional phases. ZMS, ZTS, and the UI wait for the Job to validate the certificates. Keep `--wait-for-jobs` on upgrades so Helm also reports validation failures when the services are already running.
 
 ```sh
-helm upgrade --install showcase-core . -n default --set phase=core --wait --wait-for-jobs --timeout 15m
-helm upgrade --install showcase-identityprovider . -n default --set phase=identityprovider --wait --timeout 15m
-helm upgrade --install showcase-workloads . -n default --set phase=workloads --wait --timeout 15m
+helm upgrade --install athenz-core . -n default --set phase=core --wait --wait-for-jobs --timeout 15m
+helm upgrade --install athenz-identityprovider . -n default --set phase=identityprovider --wait --timeout 15m
+helm upgrade --install athenz-workloads . -n default --set phase=workloads --wait --timeout 15m
 ```
 
 For the ZTS policy bundle showcase, add `--set athenzImageTag=v1.12.52` to
-the Helm commands for `showcase-core`, `showcase-identityprovider`, and
-`showcase-workloads`. You can also use a newer Athenz image tag. Once the
+the Helm commands for `athenz-core`, `athenz-identityprovider`, and
+`athenz-workloads`. You can also use a newer Athenz image tag. Once the
 core and client workload are ready, deploy and test the gRPC authorizer
 from the root of an `athenz-distribution` checkout.
 [ZTS policy bundle showcase](https://github.com/athenz-community/athenz-distribution/blob/main/kubernetes/athenz-grpc-authorizer/README.md)
@@ -59,11 +61,11 @@ done
 From the chart root, install the release in `default` and check its workloads in `athenz`.
 
 ```sh
-helm upgrade --install showcase-core . -n default --set phase=core --set pki.existing=true --set namespaces.create=false --wait --wait-for-jobs --timeout 15m
+helm upgrade --install athenz-core . -n default --set phase=core --set pki.existing=true --set namespaces.create=false --wait --wait-for-jobs --timeout 15m
 kubectl -n athenz get deployments,statefulsets
 ```
 
-Core validates supplied Secrets and preserves their ownership. When adding an optional phase, also supply the keys that it consumes. For example, the identity provider and workloads use `showcase-service-keys`, OAuth2 uses the `athenz-idp-*` Secrets, and the syncer uses the `athenz-zms-syncer-*` Secrets. Core provides the ServiceAccount and RBAC for the registration Jobs.
+Core validates supplied Secrets and preserves their ownership. When adding an optional phase, also supply the keys that it consumes. For example, the identity provider and workloads use `athenz-service-keys`, OAuth2 uses the `athenz-idp-*` Secrets, and the syncer uses the `athenz-zms-syncer-*` Secrets. Core provides the ServiceAccount and RBAC for the registration Jobs.
 
 ### Choose the certificate issuer
 
@@ -76,21 +78,23 @@ Choose the signer before installing core. When core generates the initial certif
 | `crypki` | crypki, then core | Crypki runs the signing CA in SoftHSM. Its separate transport CA issues server and client mTLS credentials. Core reads only the client Secret in `crypki`. |
 | `vault` | vault, then core | Vault PKI holds the signing key. The Vault release publishes an AppRole in `vault`. Core uses it to sign CSRs and supplies it to ZTS. |
 
-On a new managed installation, core stages the generated keys and signed certificates in `showcase-core-pki` so that a failed Job can resume. Once the validated Secrets are in place, it replaces the staging data with a readiness flag. Upgrading core validates and reuses those credentials. A different signer or issuing CA requires an explicit trust migration. Plan renewal before expiry. The bundled Crypki and Vault integrations request 30-day leaf certificates. The bundled Vault runs in development mode and can lose its CA when restarted.
+On a new managed installation, core stages the generated keys and signed certificates in `athenz-core-pki` so that a failed Job can resume. Once the validated Secrets are in place, it replaces the staging data with a readiness flag. Upgrading core validates and reuses those credentials. A different signer or issuing CA requires an explicit trust migration. Plan renewal before expiry. The bundled Crypki and Vault integrations request 30-day leaf certificates. The bundled Vault runs in development mode and can lose its CA when restarted.
 
 For a managed Crypki installation, set `crypki.tls.existing=true` in both releases to supply the transport credentials. Provide `ca.crt`, `server.crt`, `server.key`, `client.crt` and `client.key` in `crypki.tls.serverSecret` in namespace `crypki`, and the three client entries (`ca.crt`, `client.crt`, `client.key`) in `crypki.tls.clientSecret` in namespace `athenz`. The Crypki readiness probe uses the client pair. With `pki.existing=true` and Crypki or Vault, supply the leaf certificates and CA bundle, omit `ca.private.pem`, and provide the Crypki client Secret or `vault.appRoleSecret` (`role_id`, `secret_id`) in `athenz`.
 
-**Upgrading existing releases.** Keep the old PKI release installed with its current signer. The chart retains `phase=pki` for upgrades of that release. Core recognizes the existing bootstrap ServiceAccount and reuses the PKI release's Secrets and RBAC. Existing core-only installs with a supplied `athenz-cacert` also keep their original ownership. Removing an old PKI release can delete its namespaces and all their contents. To retire it, migrate its resources and namespace ownership separately.
+**Upgrading existing releases.** Helm looks up the shared Secrets in `athenz` and preserves existing names, including `showcase-core-pki`, `showcase-service-keys`, and the legacy `showcase-pki`. Registration Jobs and signer releases also resolve the existing ServiceAccounts so phases can be upgraded separately. For a dry run against existing resources, use `--dry-run=server`.
+
+Keep the old PKI release installed with its current signer. The chart retains `phase=pki` for upgrades of that release. Core recognizes the existing bootstrap ServiceAccount and reuses the PKI release's Secrets and RBAC. Existing core-only installs with a supplied `athenz-cacert` also keep their original ownership. Removing an old PKI release can delete its namespaces and all their contents. To retire it, migrate its resources and namespace ownership separately.
 
 ### Use an externally issued intermediate CA
 
 If you already have the seven core Secrets listed above, set `zts.certSigner=external`. Core reads the intermediate's private key from `athenz-zts-keys/ca.private.pem` and selects the matching CA certificate from `athenz-cacert/ca.cert.pem`. Include the intermediate, any parent intermediates, and the public root certificate in that bundle. For a new release, run the following command from the chart root.
 
 ```sh
-helm upgrade --install showcase-core . -n default --set phase=core --set zts.certSigner=external --wait --wait-for-jobs --timeout 15m
+helm upgrade --install athenz-core . -n default --set phase=core --set zts.certSigner=external --wait --wait-for-jobs --timeout 15m
 ```
 
-For an existing core-only `selfsigned` release that already uses these supplied Secrets, preserve its values with `helm upgrade showcase-core . -n default --reuse-values --set zts.certSigner=external --wait --wait-for-jobs --timeout 15m`. The bootstrap Job verifies the same intermediate and retains the original Secret ownership.
+For an existing core-only `selfsigned` release that already uses these supplied Secrets, preserve its values with `helm upgrade athenz-core . -n default --reuse-values --set zts.certSigner=external --wait --wait-for-jobs --timeout 15m`. The bootstrap Job verifies the same intermediate and retains the original Secret ownership.
 
 If you have only the CA credentials, create an issuer Secret in the existing `athenz` namespace and set `zts.externalSignerSecret` to its name. Core then generates the service keys and initial certificates. Use an unencrypted intermediate private key, its PEM certificate, and a PEM file containing the public parent chain through the root. Run the following commands from the chart root with Helm and kubectl targeting the showcase cluster and the CA files in a private directory.
 
@@ -100,7 +104,7 @@ kubectl -n athenz create secret generic zts-issuer \
   --from-file=tls.key="$CA_DIR/intermediate.key" \
   --from-file=tls.crt="$CA_DIR/intermediate.crt" \
   --from-file=ca.crt="$CA_DIR/parent-chain.pem"
-helm upgrade --install showcase-core . -n default --set phase=core \
+helm upgrade --install athenz-core . -n default --set phase=core \
   --set zts.certSigner=external --set zts.externalSignerSecret=zts-issuer \
   --wait --wait-for-jobs --timeout 15m
 ```
@@ -114,20 +118,20 @@ Athenz v1.12.52 derives the authority key identifier (AKI) in issued certificate
 For a new installation, install Crypki before Athenz. Once the Crypki release is ready, the core bootstrap Job sends it the Athenz CSRs.
 
 ```sh
-helm upgrade --install showcase-crypki . -n default --set phase=crypki --wait --timeout 15m
-helm upgrade --install showcase-core . -n default --set phase=core --set zts.certSigner=crypki --wait --wait-for-jobs --timeout 15m
-helm upgrade --install showcase-oauth2 . -n default --set phase=oauth2 --wait --timeout 15m
+helm upgrade --install athenz-crypki . -n default --set phase=crypki --wait --timeout 15m
+helm upgrade --install athenz-core . -n default --set phase=core --set zts.certSigner=crypki --wait --wait-for-jobs --timeout 15m
+helm upgrade --install athenz-oauth2 . -n default --set phase=oauth2 --wait --timeout 15m
 ```
 
-For the full setup, also install `showcase-identityprovider` and `showcase-workloads` from the basic setup after `showcase-core`. The `oauth2` phase installs Dex, Envoy, Keycloak, and a Postgres sidecar, then registers Keycloak's external users in Athenz. The original showcase realm is bundled with Keycloak.
+For the full setup, also install `athenz-identityprovider` and `athenz-workloads` from the basic setup after `athenz-core`. The `oauth2` phase installs Dex, Envoy, Keycloak, and a Postgres sidecar, then registers Keycloak's external users in Athenz. The original showcase realm is bundled with Keycloak.
 
 ### ZMS Domain Syncer
 
 ```sh
-helm upgrade --install showcase-core . -n default --set phase=core --wait --wait-for-jobs --timeout 15m
-helm upgrade --install showcase-rustfs . -n default --set phase=rustfs --wait --timeout 15m
-helm upgrade --install showcase-syncer . -n default --set phase=syncer --wait --timeout 15m
-helm upgrade showcase-core . -n default --reuse-values --set zts.changeLogStore=s3 --wait --wait-for-jobs --timeout 15m
+helm upgrade --install athenz-core . -n default --set phase=core --wait --wait-for-jobs --timeout 15m
+helm upgrade --install athenz-rustfs . -n default --set phase=rustfs --wait --timeout 15m
+helm upgrade --install athenz-syncer . -n default --set phase=syncer --wait --timeout 15m
+helm upgrade athenz-core . -n default --reuse-values --set zts.changeLogStore=s3 --wait --wait-for-jobs --timeout 15m
 ```
 
 The `rustfs` phase adds a virtual hosted-style S3 rewrite rule to CoreDNS and creates a bucket in RustFS. The `syncer` phase creates a PVC and CronJob, then runs an initial sync Job using the same Pod definition. After the initial sync succeeds, the final `helm upgrade` switches ZTS to the S3 change log store. Without `syncer`, ZTS continues to fetch data directly from ZMS.
@@ -135,10 +139,10 @@ The `rustfs` phase adds a virtual hosted-style S3 rewrite rule to CoreDNS and cr
 ### Vault certificate signing
 
 ```sh
-helm upgrade --install showcase-vault . -n default --set phase=vault --wait --timeout 15m
-helm upgrade --install showcase-core . -n default --set phase=core --set zts.certSigner=vault --wait --wait-for-jobs --timeout 15m
-helm upgrade --install showcase-identityprovider . -n default --set phase=identityprovider --wait --timeout 15m
-helm upgrade --install showcase-workloads . -n default --set phase=workloads --wait --timeout 15m
+helm upgrade --install athenz-vault . -n default --set phase=vault --wait --timeout 15m
+helm upgrade --install athenz-core . -n default --set phase=core --set zts.certSigner=vault --wait --wait-for-jobs --timeout 15m
+helm upgrade --install athenz-identityprovider . -n default --set phase=identityprovider --wait --timeout 15m
+helm upgrade --install athenz-workloads . -n default --set phase=workloads --wait --timeout 15m
 ```
 
 After Vault configures its PKI and AppRole, the core bootstrap Job requests the Athenz certificates. You can also install the `oauth2` phase after `core` if needed. This setup uses the same development Vault as the existing Vault showcase.
@@ -228,9 +232,9 @@ To use externally managed namespaces, set `namespaces.create=false` in every rel
 From the chart root, with Helm configured for the showcase cluster, uninstall the optional phases first and the selected signer last. Omit releases you did not install.
 
 ```sh
-helm uninstall showcase-syncer showcase-rustfs showcase-oauth2 showcase-workloads showcase-identityprovider -n default
-helm uninstall showcase-core -n default
-# If installed, uninstall showcase-crypki or showcase-vault last.
+helm uninstall athenz-syncer athenz-rustfs athenz-oauth2 athenz-workloads athenz-identityprovider -n default
+helm uninstall athenz-core -n default
+# If installed, uninstall athenz-crypki or athenz-vault last.
 ```
 
 Core removes its managed Secrets and retains the shared `athenz` namespace. Supplied Secrets remain with their owner. The RustFS pre-delete hook removes its CoreDNS rule. A signer release removes its own namespace when it created it. On older installations the PKI release still owns its original resources.

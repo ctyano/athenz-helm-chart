@@ -13,7 +13,7 @@ spec:
   template:
     spec:
       restartPolicy: Never
-      serviceAccountName: showcase-pki
+      serviceAccountName: {{ include "athenz-showcase.bootstrapAccount" . }}
       securityContext:
         fsGroup: 1001
       volumes:
@@ -25,7 +25,7 @@ spec:
             secretName: athenz-cacert
         - name: service-keys
           secret:
-            secretName: showcase-service-keys
+            secretName: {{ include "athenz-showcase.sharedSecretName" "service-keys" }}
         - name: generated
           emptyDir: {}
       initContainers:

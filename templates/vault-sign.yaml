@@ -1,4 +1,5 @@
 {{- if and (eq .Values.phase "vault") (include "athenz-showcase.legacyPki" .) }}
+{{- $stateName := include "athenz-showcase.sharedSecretName" "pki" }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -13,11 +14,11 @@ spec:
   template:
     spec:
       restartPolicy: Never
-      serviceAccountName: showcase-pki
+      serviceAccountName: {{ include "athenz-showcase.bootstrapAccount" . }}
       volumes:
         - name: pki
           secret:
-            secretName: showcase-pki
+            secretName: {{ $stateName }}
             items:
               {{- range (list "zms" "zts" "athenz_admin" "ui" "idp" "zms-syncer") }}
               - key: {{ . }}.private.pem
@@ -73,6 +74,7 @@ spec:
           imagePullPolicy: {{ .Values.imagePullPolicy }}
           command: ["/bin/sh", "-ec"]
           env:
+            - {name: PKI_STATE_SECRET, value: {{ $stateName | quote }}}
             - name: EXISTING_ISSUERS
               value: {{ include "athenz-showcase.legacyIssuers" . | quote }}
             - name: VAULT_TOKEN

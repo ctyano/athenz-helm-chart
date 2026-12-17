@@ -1,6 +1,6 @@
 # This Job is the only writer of core-managed PKI. Stage new material in one
 # Secret before publishing it across volumes, then erase the staging copy.
-state_url="$api/api/v1/namespaces/athenz/secrets/showcase-core-pki"
+state_url="$api/api/v1/namespaces/athenz/secrets/$PKI_STATE_SECRET"
 leaves="zms zts ui athenz_admin idp zms-syncer"
 services="identityprovider authorizer authzenvoy authzwebhook authzproxy client"
 core_leaves="zms zts ui athenz_admin"
@@ -58,7 +58,7 @@ service_files() {
         sync_files athenz-zms-syncer-certs zms-syncer.cert.pem
         set --
         for service in $services; do set -- "$@" "$service.private.pem" "$service.public.pem"; done
-        sync_files showcase-service-keys "$@"
+        sync_files "$SERVICE_KEYS_SECRET" "$@"
     fi
 }
 
@@ -206,7 +206,7 @@ else
         # Refuse to replace published identities if a checkpoint was lost.
         for target in athenz-cacert athenz-zms-keys athenz-zts-keys athenz-ui-keys athenz-admin-keys \
                 athenz-zms-certs athenz-zts-certs athenz-idp-keys athenz-idp-certs \
-                athenz-zms-syncer-keys athenz-zms-syncer-certs showcase-service-keys; do
+                athenz-zms-syncer-keys athenz-zms-syncer-certs "$SERVICE_KEYS_SECRET"; do
             kube -f "$api/api/v1/namespaces/athenz/secrets/$target" > secret.json
             jq -e '(.data | length) == 0' secret.json >/dev/null || die "Existing $target without a PKI checkpoint"
         done

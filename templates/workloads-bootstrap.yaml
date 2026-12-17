@@ -13,7 +13,7 @@ spec:
   template:
     spec:
       restartPolicy: Never
-      serviceAccountName: showcase-pki
+      serviceAccountName: {{ include "athenz-showcase.bootstrapAccount" . }}
       volumes:
         - name: admin
           secret:
@@ -23,7 +23,7 @@ spec:
             secretName: athenz-cacert
         - name: service-keys
           secret:
-            secretName: showcase-service-keys
+            secretName: {{ include "athenz-showcase.sharedSecretName" "service-keys" }}
       containers:
         - name: register
           image: {{ include "athenz-showcase.cliImage" . | quote }}

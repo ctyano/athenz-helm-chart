@@ -1,14 +1,19 @@
 {{- if eq .Values.phase "pki" }}
+{{- $account := include "athenz-showcase.bootstrapAccount" . }}
+{{- $old := eq $account "showcase-pki" }}
+{{- $publicRole := printf "%s-%s" .Release.Name (ternary "showcase-pki" "public-keys" $old) }}
+{{- $bootstrapRole := printf "%s-%s" .Release.Name (ternary "showcase-bootstrap" "bootstrap" $old) }}
+{{- $serviceKeys := include "athenz-showcase.sharedSecretName" "service-keys" }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: showcase-pki
+  name: {{ $account }}
   namespace: athenz
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: {{ .Release.Name }}-showcase-pki
+  name: {{ $publicRole }}
   namespace: athenz
 rules:
   - apiGroups: [""]
@@ -18,27 +23,27 @@ rules:
       - athenz-zts-keys
       - athenz-ui-keys
       - athenz-zms-syncer-keys
-      - showcase-service-keys
+      - {{ $serviceKeys }}
     verbs: ["patch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: {{ .Release.Name }}-showcase-pki
+  name: {{ $publicRole }}
   namespace: athenz
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: {{ .Release.Name }}-showcase-pki
+  name: {{ $publicRole }}
 subjects:
   - kind: ServiceAccount
-    name: showcase-pki
+    name: {{ $account }}
     namespace: athenz
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: {{ .Release.Name }}-showcase-bootstrap
+  name: {{ $bootstrapRole }}
   namespace: athenz
 rules:
   - apiGroups: [""]
@@ -48,15 +53,15 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: {{ .Release.Name }}-showcase-bootstrap
+  name: {{ $bootstrapRole }}
   namespace: athenz
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: {{ .Release.Name }}-showcase-bootstrap
+  name: {{ $bootstrapRole }}
 subjects:
   - kind: ServiceAccount
-    name: showcase-pki
+    name: {{ $account }}
     namespace: athenz
 {{- if not .Values.pki.existing }}
 ---
@@ -74,11 +79,11 @@ spec:
   template:
     spec:
       restartPolicy: Never
-      serviceAccountName: showcase-pki
+      serviceAccountName: {{ $account }}
       volumes:
         - name: pki
           secret:
-            secretName: showcase-pki
+            secretName: {{ include "athenz-showcase.sharedSecretName" "pki" }}
         - name: public
           emptyDir: {}
       initContainers:
@@ -112,6 +117,8 @@ spec:
               mountPath: /public
       containers:
         - name: patch-secrets
+          env:
+            - {name: SERVICE_KEYS_SECRET, value: {{ $serviceKeys | quote }}}
           image: {{ include "athenz-showcase.image" (list . .Values.pki.apiImage) | quote }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
           command: ["/bin/sh", "-ec"]
