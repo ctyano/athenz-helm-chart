@@ -13,11 +13,9 @@ The included Athenz material is distributed under
 
 The chart was imported on 2026-10-28 and adapted for standalone releases by
 ctyano. The standalone chart maintains its Helm templates, phase orchestration,
-values, and Vault bootstrap script. Its sync workflow renders the upstream
-Kustomize resources for Helm and copies the shared Keycloak realm and Vault
-Envoy configuration.
+values, and Vault bootstrap script.
 
-The [sync workflow](https://github.com/ctyano/athenz-helm-chart/blob/HEAD/.github/workflows/sync-athenz-distribution.yaml)
-automatically records the exact upstream revision in the packaged
-[source reference](files/upstream-source.md) when bundled files change.
-That revision also pins the identity provider policy submodule.
+The bundled Kubernetes manifests derive from the Kustomize resources in
+[this revision of Athenz Distribution](files/upstream-source.md). The same
+revision supplies the Keycloak realm and Vault Envoy configuration and pins
+the identity provider policy submodule.

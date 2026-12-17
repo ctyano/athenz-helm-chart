@@ -245,21 +245,11 @@ The chart includes material from Athenz Distribution under the GNU General
 Public License, version 3, and Athenz configuration under Apache-2.0.
 The chart package includes the [GPLv3](LICENSE) and
 [Apache-2.0](licenses/Apache-2.0.txt) texts and the [source notices](NOTICE.md).
+See the [Athenz Distribution source revision](files/upstream-source.md) for
+the version of the resources and configuration bundled with this chart.
 
 ## CI validation
 
 [helm-lint.yaml](.github/workflows/helm-lint.yaml) runs `helm lint --strict` for every phase, each core signer, and the S3 change log store on pushes and pull requests to `main`. Its `build` job satisfies the required GitHub status check. From the chart root, run `bash scripts/test-core-pki.sh selfsigned` (or `external`, `crypki`, or `vault`) for an integration test in a disposable kind cluster. It requires Docker, kind, kubectl, Helm, jq, and OpenSSL. The test requests a certificate from ZTS, verifies its chain, and checks upgrades and uninstallation.
 
 Core generates its Athenz private keys inside the cluster. Values and Secrets rendered directly by Helm, including generated Crypki transport credentials and legacy PKI material, can appear in release history. The default Keycloak password and RustFS credentials are the same test values as in the original showcase; change them through values on shared clusters. The `rustfs` CoreDNS change requires access to the ConfigMap and Deployment in `kube-system`. The `syncer` PVC requires a StorageClass that supports dynamic provisioning.
-
-## Upstream synchronization
-
-The sync workflow checks the default branch of `athenz-community/athenz-distribution` daily at 06:00 JST (21:00 UTC). To run it on demand, select **Sync chart from athenz-distribution** in the Actions tab and run it on the chart repository's default branch. [Sync workflow](.github/workflows/sync-athenz-distribution.yaml)
-
-The workflow renders the upstream [Kustomize configurations](https://github.com/athenz-community/athenz-distribution/tree/HEAD/kubernetes) into `files/manifests/`, including the authorizer policy ConfigMaps and the pinned identity provider policy submodule. It also copies the shared Keycloak realm and Vault Envoy configuration. Helm templates, values, Secrets, namespaces, and the Vault bootstrap script are managed by this chart.
-
-Every scheduled run validates the generated chart with the same strict Helm lint and CLI credential mount checks as the required `build` job. When the generated files or shared assets change, the workflow records the source revision in `files/upstream-source.md` and opens or updates one PR on `automation/sync-athenz-distribution`.
-
-With the default `GITHUB_TOKEN`, enable **Allow GitHub Actions to create and approve pull requests** under **Settings → Actions → General → Workflow permissions**. For an open sync PR, the sync workflow dispatches **Validate Helm chart** on the sync branch, checks the commit SHA and waits for the build to pass. The schedule can finish unattended even when GitHub requests approval for the separate `pull_request` event.
-
-If you configure the optional `UPSTREAM_SYNC_TOKEN` Actions secret, the PR event starts validation automatically. Use a fine-grained personal access token with **Contents** and **Pull requests** read and write access to this repository. [GitHub Actions settings](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#preventing-github-actions-from-creating-or-approving-pull-requests) · [Workflow triggers](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow)
