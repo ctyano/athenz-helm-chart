@@ -1,0 +1,15 @@
+---
+apiVersion: v1
+data:
+  oauth-provider.json: |
+    [
+      {
+        "issuerUri": "http://keycloakx-http.keycloak/realms/mcpdemo",
+        "jwksUri": "http://keycloakx-http.keycloak/realms/mcpdemo/protocol/openid-connect/certs",
+        "providerClassName": "com.yahoo.athenz.auth.impl.EmailTokenExchangeIdentityProvider"
+      }
+    ]
+kind: ConfigMap
+metadata:
+  name: agentgateway-zts-oauth-provider
+  namespace: athenz
