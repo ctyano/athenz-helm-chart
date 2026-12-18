@@ -6,9 +6,9 @@ This chart installs the Kubernetes setups described in [`SHOWCASES_KUBERNETES.md
 
 With Helm configured for a running Kubernetes cluster, run the commands for your setup from any directory. Helm downloads the chart directly from the GitHub archive. No Git checkout, Helm repository setup, or OCI registry is required. Creating a KinD cluster and loading local images are outside the scope of this chart.
 
-Install each phase of `athenz-distribution` as a separate release in `default` to keep release records outside the namespaces created by the chart. Wait for each command to succeed before starting the next phase.
+Install each phase as a separate Helm release in `athenz`. Wait for each command to succeed before starting the next phase. For a new namespace, the first command uses `--create-namespace`. If that command installs `core`, `--set namespaces.create=false` prevents the chart from creating `athenz` a second time.
 
-The examples use `athenz-<phase>` for new installations, such as `athenz-core`. For an existing installation, run `helm list -n default` and use the installed release name when upgrading or uninstalling that phase.
+The examples use release names such as `athenz-core`. Check them with `helm list -n athenz`. For existing installations, run `helm list -A` and keep each release's original name and namespace for upgrades, tests, and uninstallation. Changing `-n` does not move a release.
 
 - To pin all phases to one revision, replace `refs/heads/main` in each URL with the same [full commit SHA](https://github.com/ctyano/athenz-helm-chart/commits/main/).
 - To use a local checkout, run the commands from the chart root and replace each chart URL with `.`.
@@ -23,15 +23,16 @@ The default `selfsigned` setup starts with `core`. Its bootstrap Job generates a
 ```sh
 helm upgrade --install athenz-core \
   https://github.com/ctyano/athenz-helm-chart/archive/refs/heads/main.tar.gz \
-  -n default --set phase=core --wait --wait-for-jobs --timeout 15m
+  -n athenz --create-namespace --set phase=core --set namespaces.create=false \
+  --wait --wait-for-jobs --timeout 15m
 
 helm upgrade --install athenz-identityprovider \
   https://github.com/ctyano/athenz-helm-chart/archive/refs/heads/main.tar.gz \
-  -n default --set phase=identityprovider --wait --timeout 15m
+  -n athenz --set phase=identityprovider --wait --timeout 15m
 
 helm upgrade --install athenz-workloads \
   https://github.com/ctyano/athenz-helm-chart/archive/refs/heads/main.tar.gz \
-  -n default --set phase=workloads --wait --timeout 15m
+  -n athenz --set phase=workloads --wait --timeout 15m
 ```
 
 For the ZTS policy bundle showcase, add `--set athenzImageTag=v1.12.52` to
@@ -72,12 +73,12 @@ for secret in athenz-cacert athenz-zms-keys athenz-zms-certs athenz-zts-keys \
 done
 ```
 
-Install the release in `default` and check its workloads in `athenz`.
+Install the release and check its workloads in `athenz`.
 
 ```sh
 helm upgrade --install athenz-core \
   https://github.com/ctyano/athenz-helm-chart/archive/refs/heads/main.tar.gz \
-  -n default --set phase=core --set pki.existing=true --set namespaces.create=false \
+  -n athenz --set phase=core --set pki.existing=true --set namespaces.create=false \
   --wait --wait-for-jobs --timeout 15m
 
 kubectl -n athenz get deployments,statefulsets
@@ -111,7 +112,7 @@ If you already have the seven core Secrets listed above, set `zts.certSigner=ext
 ```sh
 helm upgrade --install athenz-core \
   https://github.com/ctyano/athenz-helm-chart/archive/refs/heads/main.tar.gz \
-  -n default --set phase=core --set zts.certSigner=external \
+  -n athenz --set phase=core --set zts.certSigner=external \
   --wait --wait-for-jobs --timeout 15m
 ```
 
@@ -120,7 +121,7 @@ For an existing core-only `selfsigned` release that already uses these supplied 
 ```sh
 helm upgrade athenz-core \
   https://github.com/ctyano/athenz-helm-chart/archive/refs/heads/main.tar.gz \
-  -n default --reuse-values --set zts.certSigner=external \
+  -n athenz --reuse-values --set zts.certSigner=external \
   --wait --wait-for-jobs --timeout 15m
 ```
 
@@ -135,7 +136,7 @@ kubectl -n athenz create secret generic zts-issuer \
 
 helm upgrade --install athenz-core \
   https://github.com/ctyano/athenz-helm-chart/archive/refs/heads/main.tar.gz \
-  -n default --set phase=core \
+  -n athenz --set phase=core \
   --set zts.certSigner=external --set zts.externalSignerSecret=zts-issuer \
   --wait --wait-for-jobs --timeout 15m
 ```
@@ -153,16 +154,16 @@ On shared clusters, replace the default passwords in `keycloak.adminPassword` an
 ```sh
 helm upgrade --install athenz-crypki \
   https://github.com/ctyano/athenz-helm-chart/archive/refs/heads/main.tar.gz \
-  -n default --set phase=crypki --wait --timeout 15m
+  -n athenz --create-namespace --set phase=crypki --wait --timeout 15m
 
 helm upgrade --install athenz-core \
   https://github.com/ctyano/athenz-helm-chart/archive/refs/heads/main.tar.gz \
-  -n default --set phase=core --set zts.certSigner=crypki \
+  -n athenz --set phase=core --set zts.certSigner=crypki \
   --wait --wait-for-jobs --timeout 15m
 
 helm upgrade --install athenz-oauth2 \
   https://github.com/ctyano/athenz-helm-chart/archive/refs/heads/main.tar.gz \
-  -n default --set phase=oauth2 --wait --timeout 15m
+  -n athenz --set phase=oauth2 --wait --timeout 15m
 ```
 
 For the full setup, also install `athenz-identityprovider` and `athenz-workloads` from the basic setup after `athenz-core`. The `oauth2` phase installs Dex, Envoy, Keycloak, and a Postgres sidecar, then registers Keycloak's external users in Athenz. The original showcase realm is bundled with Keycloak.
@@ -174,14 +175,15 @@ Use Helm with a disposable cluster and Athenz **1.12.53 or newer** for the serve
 ```sh
 helm upgrade --install athenz-core \
   https://github.com/ctyano/athenz-helm-chart/archive/refs/heads/main.tar.gz \
-  -n default --set phase=core --set agentgateway.enabled=true --set athenzImageTag=v1.12.54 \
+  -n athenz --create-namespace --set phase=core --set namespaces.create=false \
+  --set agentgateway.enabled=true --set athenzImageTag=v1.12.54 \
   --wait --wait-for-jobs --timeout 15m
 
 helm upgrade --install athenz-agentgateway \
   https://github.com/ctyano/athenz-helm-chart/archive/refs/heads/main.tar.gz \
-  -n default --set phase=agentgateway --set athenzImageTag=v1.12.54 --wait --timeout 15m
+  -n athenz --set phase=agentgateway --set athenzImageTag=v1.12.54 --wait --timeout 15m
 
-helm test athenz-agentgateway -n default --timeout 10m
+helm test athenz-agentgateway -n athenz --timeout 10m
 ```
 
 Keep `agentgateway.enabled=true` on subsequent core upgrades. Core configures ZTS to trust the `mcpdemo` issuer and provisions the gateway credentials. If you supply your own PKI, also provide these Secrets in `athenz`.
@@ -207,19 +209,20 @@ Rerun the gateway upgrade and test after ZTS changes its signing key ID or an ep
 ```sh
 helm upgrade --install athenz-core \
   https://github.com/ctyano/athenz-helm-chart/archive/refs/heads/main.tar.gz \
-  -n default --set phase=core --wait --wait-for-jobs --timeout 15m
+  -n athenz --create-namespace --set phase=core --set namespaces.create=false \
+  --wait --wait-for-jobs --timeout 15m
 
 helm upgrade --install athenz-rustfs \
   https://github.com/ctyano/athenz-helm-chart/archive/refs/heads/main.tar.gz \
-  -n default --set phase=rustfs --wait --timeout 15m
+  -n athenz --set phase=rustfs --wait --timeout 15m
 
 helm upgrade --install athenz-syncer \
   https://github.com/ctyano/athenz-helm-chart/archive/refs/heads/main.tar.gz \
-  -n default --set phase=syncer --wait --timeout 15m
+  -n athenz --set phase=syncer --wait --timeout 15m
 
 helm upgrade athenz-core \
   https://github.com/ctyano/athenz-helm-chart/archive/refs/heads/main.tar.gz \
-  -n default --reuse-values --set zts.changeLogStore=s3 \
+  -n athenz --reuse-values --set zts.changeLogStore=s3 \
   --wait --wait-for-jobs --timeout 15m
 ```
 
@@ -230,20 +233,20 @@ The `rustfs` phase adds a virtual hosted-style S3 rewrite rule to CoreDNS and cr
 ```sh
 helm upgrade --install athenz-vault \
   https://github.com/ctyano/athenz-helm-chart/archive/refs/heads/main.tar.gz \
-  -n default --set phase=vault --wait --timeout 15m
+  -n athenz --create-namespace --set phase=vault --wait --timeout 15m
 
 helm upgrade --install athenz-core \
   https://github.com/ctyano/athenz-helm-chart/archive/refs/heads/main.tar.gz \
-  -n default --set phase=core --set zts.certSigner=vault \
+  -n athenz --set phase=core --set zts.certSigner=vault \
   --wait --wait-for-jobs --timeout 15m
 
 helm upgrade --install athenz-identityprovider \
   https://github.com/ctyano/athenz-helm-chart/archive/refs/heads/main.tar.gz \
-  -n default --set phase=identityprovider --wait --timeout 15m
+  -n athenz --set phase=identityprovider --wait --timeout 15m
 
 helm upgrade --install athenz-workloads \
   https://github.com/ctyano/athenz-helm-chart/archive/refs/heads/main.tar.gz \
-  -n default --set phase=workloads --wait --timeout 15m
+  -n athenz --set phase=workloads --wait --timeout 15m
 ```
 
 After Vault configures its PKI and AppRole, the core bootstrap Job requests the Athenz certificates. You can also install the `oauth2` phase after `core` if needed. This setup uses the same development Vault as the existing Vault showcase.
@@ -332,14 +335,14 @@ To use externally managed namespaces, set `namespaces.create=false` in every rel
 With Helm configured for the showcase cluster, run these commands from any directory. Uninstall the optional phases first and the selected signer last. Omit releases you did not install.
 
 ```sh
-helm uninstall athenz-syncer athenz-rustfs athenz-agentgateway athenz-oauth2 athenz-workloads athenz-identityprovider -n default
-helm uninstall athenz-core -n default
+helm uninstall athenz-syncer athenz-rustfs athenz-agentgateway athenz-oauth2 athenz-workloads athenz-identityprovider -n athenz
+helm uninstall athenz-core -n athenz
 # If installed, uninstall athenz-crypki or athenz-vault last.
 ```
 
 Uninstall `athenz-agentgateway` before its dependencies. It removes its own Keycloak namespace if it created one. A shared Keycloak realm and the ZMS demo domain remain with their services. If you plan to reuse the realm, keep the matching demo user password Secret. To remove the ZTS integration and core-managed gateway credentials, upgrade core with your existing settings and `--set agentgateway.enabled=false` after removing the gateway.
 
-Core removes its managed Secrets and retains the shared `athenz` namespace. Supplied Secrets remain with their owner. The RustFS pre-delete hook removes its CoreDNS rule. A signer release removes its own namespace when it created it. On older installations the PKI release still owns its original resources.
+Core removes its managed Secrets and retains the shared `athenz` namespace. Deleting that namespace also deletes the Helm release records stored there. Supplied Secrets remain with their owner. The RustFS pre-delete hook removes its CoreDNS rule. A signer release removes its own namespace when it created it. On older installations the PKI release still owns its original resources.
 
 ## License
 
