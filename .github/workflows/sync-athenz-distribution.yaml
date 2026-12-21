@@ -88,6 +88,18 @@ jobs:
             done
           done
 
+          # Flag new upstream components without assigning them to a Helm phase.
+          for kustomization in "$source_dir"/*/kustomize/kustomization.yaml; do
+            name=${kustomization%/kustomize/kustomization.yaml}
+            name=${name##*/}
+            case "$name" in
+              cfssl|keycloak|loadtest) continue ;; # Outside the chart or templated separately.
+            esac
+            if ! compgen -G "$manifests/*/$name" > /dev/null; then
+              echo "::warning::No chart sync mapping for kubernetes/$name/kustomize"
+            fi
+          done
+
           policy="$source_dir/athenz-grpc-authorizer/policy"
           authorizer="$manifests/workloads/athenz-authorizer"
           if [[ ! -f "$authorizer/configmap-authorizer-config.yaml" ]]; then
